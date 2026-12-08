@@ -1,5 +1,24 @@
 # Changelog
 
+## [v3.5.19] - 2026-12-08
+
+### Added
+- **E2E real desde la interfaz**: Playwright recorre UI -> API -> disco -> UI; el borrado desde la cola se prueba con clics y `confirm`, no con `curl`.
+- **Catalogo PolarFormer ONNX**: se ofrece `bgkb/bs_polarformer` (`bs_polarformer_fp16.onnx` + YAML) para descarga manual, sin autoimportar y sin descarga automatica.
+- **Pruebas selectivas**: `tools/test-affected.sh` elige solo lo afectado; `pytest` usa markers `slow`/`gpu` y por defecto ejecuta la suite rapida.
+
+### Fixed
+- **VRAM**: las mediciones se guardan por GPU (UUID), modelo y flags; `fits` solo usa medicion exacta de esta GPU y estas flags. Si no existe, estimacion. La wildcard de otra GPU ya no bloquea.
+- **Borrado desde la cola**: si la fila no tiene job, `DELETE /api/queue/{song}?delete_files=1` devuelve 200, borra `input/` y `output/` y la fila desaparece; si el job esta `processing`, espera y devuelve 409 si no muere.
+- **Idioma**: `index.html` declara `lang="es"` y el manifest `"lang": "es"`; el navegador deja de ofrecer traducir la pagina al ingles.
+
+### Changed
+- **Build**: Dockerfile separa `go mod download`, usa cache mounts de npm/pip y mueve `ONDAP_VERSION` despues de las capas pesadas; `prueba.sh` reutiliza cache.
+- **`banco-dev.sh`**: compila frontend antes que backend para que el binario embeba el `dist` nuevo.
+
+### Removed
+- **PolarFormer `.ckpt`**: eliminado el modelo PyTorch equivocado (solo el runner ONNX es valido) y su autoimport.
+
 ## [v3.5.18] - 2026-12-08
 
 ### Added
