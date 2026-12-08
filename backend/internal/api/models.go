@@ -852,12 +852,14 @@ type ModelsListResponse struct {
 
 // DownloadRequest is the JSON body for POST /api/models/download.
 type DownloadRequest struct {
-	Source   string `json:"source"`
-	Repo     string `json:"repo"`
-	URL      string `json:"url,omitempty"`
-	Filename string `json:"filename,omitempty"`
-	Category string `json:"category,omitempty"`
-	Name     string `json:"name,omitempty"`
+	Source     string   `json:"source"`
+	Repo       string   `json:"repo"`
+	URL        string   `json:"url,omitempty"`
+	Filename   string   `json:"filename,omitempty"`
+	Category   string   `json:"category,omitempty"`
+	Name       string   `json:"name,omitempty"`
+	TargetDir  string   `json:"target_dir,omitempty"`
+	ExtraFiles []string `json:"extra_files,omitempty"`
 }
 
 // DownloadStatus tracks the progress of an async model download.
@@ -1221,6 +1223,46 @@ func (s *Server) handleModelsDownload(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusAccepted)
 			json.NewEncoder(w).Encode(existing)
+			return
+		}
+
+		// Catalog entries may declare an explicit target directory (relative to
+		// models/) and extra companion files such as the architecture YAML.
+		// When present, download straight into that destination.
+		if req.TargetDir != "" || len(req.ExtraFiles) > 0 {
+			if req.Filename == "" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]string{
+					"error": "filename is required for catalog downloads",
+				})
+				return
+			}
+			targetDir, err := safeCatalogTargetDir(req.TargetDir)
+			if err != nil {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+				return
+			}
+			status := &DownloadStatus{
+				ID:       nextDownloadID(),
+				Status:   "downloading",
+				Repo:     req.Repo,
+				Target:   filepath.ToSlash(targetDir),
+				Filename: req.Filename,
+				Source:   "huggingface",
+			}
+			downloadMu.Lock()
+			downloadJobs[req.Repo] = status
+			snapshot := *status
+			downloadMu.Unlock()
+
+			go runHFCatalogDownload(req.Repo, req.Filename, targetDir, req.ExtraFiles, req.Repo)
+
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			json.NewEncoder(w).Encode(snapshot)
 			return
 		}
 

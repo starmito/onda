@@ -310,6 +310,8 @@ export interface DownloadModelRequest {
   filename?: string;  // optional specific file to download
   category?: string;
   name?: string;
+  target_dir?: string;
+  extra_files?: string[];
 }
 
 export interface DownloadModelResponse {
@@ -331,9 +333,15 @@ export interface DownloadStatusResponse {
   source: string;
 }
 
-export async function downloadModel(repo: string, filename?: string): Promise<DownloadModelResponse> {
+export async function downloadModel(
+  repo: string,
+  filename?: string,
+  options: { targetDir?: string; extraFiles?: string[] } = {},
+): Promise<DownloadModelResponse> {
   const body: DownloadModelRequest = { source: 'huggingface', repo };
   if (filename) body.filename = filename;
+  if (options.targetDir) body.target_dir = options.targetDir;
+  if (options.extraFiles && options.extraFiles.length > 0) body.extra_files = options.extraFiles;
   const res = await fetch(`${API_BASE}/api/models/download`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -718,11 +726,14 @@ export interface HFModelEntry {
   hf_path: string;
   size_mb: number;
   category: string;
+  repo?: string;
+  target_dir?: string;
+  extra_files?: string[];
   downloaded: boolean;
 }
 
 export interface HfCatalogResponse {
-  categories: Record<string, { models: HFModelEntry[] }>;
+  categories: Record<string, { repo?: string; target_dir?: string; models: HFModelEntry[] }>;
 }
 
 export async function getModelCatalog(): Promise<UVRModelEntry[]> {

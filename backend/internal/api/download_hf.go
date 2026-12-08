@@ -9,6 +9,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -527,6 +528,129 @@ func (s *Server) handleModelsDownloadHF(w http.ResponseWriter, r *http.Request) 
 
 	w.WriteHeader(http.StatusAccepted)
 	json.NewEncoder(w).Encode(snapshot)
+}
+
+// hfCatalogBaseURL is the HuggingFace host used to build raw file URLs for
+// HF catalog entries. Tests override it to point at a local mock server.
+var hfCatalogBaseURL = "https://huggingface.co"
+
+// hfCatalogResolveURL builds the raw-file URL for a repo path, escaping each
+// path segment. It mirrors the URL convention of hfResolveURL but uses a
+// variable base so catalog downloads can be tested against a mock server.
+func hfCatalogResolveURL(repo, hfPath string) string {
+	repo = strings.Trim(repo, "/")
+	hfPath = strings.TrimLeft(hfPath, "/")
+	escapeSegments := func(segments []string) []string {
+		out := make([]string, len(segments))
+		for i, s := range segments {
+			out[i] = url.PathEscape(s)
+		}
+		return out
+	}
+	repoParts := escapeSegments(strings.Split(repo, "/"))
+	fileParts := escapeSegments(strings.Split(hfPath, "/"))
+	return fmt.Sprintf("%s/%s/resolve/main/%s", hfCatalogBaseURL, strings.Join(repoParts, "/"), strings.Join(fileParts, "/"))
+}
+
+// safeCatalogTargetDir resolves a catalog target_dir (relative to models/) and
+// rejects absolute paths or traversal outside the models directory.
+func safeCatalogTargetDir(targetDir string) (string, error) {
+	if targetDir == "" {
+		return "", errors.New("target_dir is required")
+	}
+	rel := filepath.FromSlash(targetDir)
+	if filepath.IsAbs(rel) {
+		return "", errors.New("target_dir must be relative")
+	}
+	clean := filepath.Clean(rel)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", errors.New("target_dir escapes models directory")
+	}
+	base := modelsBasePath()
+	full := filepath.Join(base, clean)
+	absBase, err := filepath.Abs(base)
+	if err != nil {
+		return "", err
+	}
+	absFull, err := filepath.Abs(full)
+	if err != nil {
+		return "", err
+	}
+	if absFull == absBase || !strings.HasPrefix(absFull, absBase+string(filepath.Separator)) {
+		return "", errors.New("target_dir escapes models directory")
+	}
+	return full, nil
+}
+
+// runHFCatalogDownload downloads a catalog entry weight plus its extra files
+// (e.g. the architecture YAML) into targetDir. Progress is tracked under key so
+// the existing download status endpoint keeps working.
+func runHFCatalogDownload(repo, filename, targetDir string, extraFiles []string, key string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Second)
+	defer cancel()
+
+	destPath := filepath.Join(targetDir, filename)
+	downloadMu.Lock()
+	if status, ok := downloadJobs[key]; ok {
+		status.Cancel = cancel
+		status.DestPath = destPath
+		status.Target = filepath.ToSlash(targetDir)
+	}
+	downloadMu.Unlock()
+
+	finalizeError := func(err error) {
+		downloadMu.Lock()
+		defer downloadMu.Unlock()
+		status, ok := downloadJobs[key]
+		if !ok {
+			return
+		}
+		if status.Status == "cancelled" {
+			removePartialFiles(destPath)
+			return
+		}
+		status.Status = "error"
+		status.Progress = "Download failed"
+		status.Error = err.Error()
+		log.Printf("[models] HF catalog download error for %s: %v", key, err)
+	}
+
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+		finalizeError(fmt.Errorf("failed to create target directory %s: %w", targetDir, err))
+		return
+	}
+
+	if err := downloadWithProgressAuth(ctx, hfCatalogResolveURL(repo, filename), destPath, key, hfAuthHeader(), false); err != nil {
+		finalizeError(fmt.Errorf("failed to download %s: %w", filename, err))
+		return
+	}
+
+	for _, extra := range extraFiles {
+		extra = strings.TrimSpace(extra)
+		if extra == "" {
+			continue
+		}
+		extraDest := filepath.Join(targetDir, filepath.Base(extra))
+		if err := downloadWithProgressAuth(ctx, hfCatalogResolveURL(repo, extra), extraDest, key, hfAuthHeader(), false); err != nil {
+			finalizeError(fmt.Errorf("failed to download extra file %s: %w", extra, err))
+			return
+		}
+	}
+
+	downloadMu.Lock()
+	defer downloadMu.Unlock()
+	status, ok := downloadJobs[key]
+	if !ok {
+		return
+	}
+	if status.Status == "cancelled" {
+		removePartialFiles(destPath)
+		return
+	}
+	status.Status = "done"
+	status.Progress = "Download complete"
+	status.Percentage = 100
+	log.Printf("[models] HF catalog download complete for %s", key)
 }
 
 // fetchHFConfigWithAuth is like fetchHFConfig but injects the HuggingFace token

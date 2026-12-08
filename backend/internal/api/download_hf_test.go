@@ -391,3 +391,96 @@ func TestDownloadStatus_NoDataRace(t *testing.T) {
 
 	<-done
 }
+
+func TestHFCatalogResolveURL(t *testing.T) {
+	orig := hfCatalogBaseURL
+	hfCatalogBaseURL = "https://example.test"
+	defer func() { hfCatalogBaseURL = orig }()
+
+	got := hfCatalogResolveURL("bgkb/bs_polarformer", "bs_polarformer_fp16.onnx")
+	want := "https://example.test/bgkb/bs_polarformer/resolve/main/bs_polarformer_fp16.onnx"
+	if got != want {
+		t.Errorf("hfCatalogResolveURL() = %q, want %q", got, want)
+	}
+}
+
+func TestSafeCatalogTargetDir(t *testing.T) {
+	root := setTestRoot(t, "catalog-target-")
+
+	got, err := safeCatalogTargetDir("VR_Models/BS_PolarFormer")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != filepath.Join(root, "models", "VR_Models", "BS_PolarFormer") {
+		t.Errorf("unexpected target dir: %q", got)
+	}
+
+	for _, bad := range []string{"", ".", "..", "../escape", "/abs/path"} {
+		if _, err := safeCatalogTargetDir(bad); err == nil {
+			t.Errorf("expected error for target_dir %q", bad)
+		}
+	}
+}
+
+func TestRunHFCatalogDownload_MockServer(t *testing.T) {
+	root := setTestRoot(t, "catalog-download-")
+	_ = root
+
+	weightPath := "/bgkb/bs_polarformer/resolve/main/bs_polarformer_fp16.onnx"
+	yamlPath := "/bgkb/bs_polarformer/resolve/main/model_bs_polarformer_float16.yaml"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case weightPath:
+			w.Write([]byte("onnx-bytes"))
+		case yamlPath:
+			w.Write([]byte("inference:\n  dim_t: 256\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	origBase := hfCatalogBaseURL
+	hfCatalogBaseURL = srv.URL
+	defer func() { hfCatalogBaseURL = origBase }()
+
+	targetDir, err := safeCatalogTargetDir("VR_Models/BS_PolarFormer")
+	if err != nil {
+		t.Fatalf("safeCatalogTargetDir failed: %v", err)
+	}
+
+	key := "bgkb/bs_polarformer"
+	downloadMu.Lock()
+	downloadJobs[key] = &DownloadStatus{ID: "test-dl", Status: "downloading", Repo: key}
+	downloadMu.Unlock()
+	t.Cleanup(func() {
+		downloadMu.Lock()
+		delete(downloadJobs, key)
+		downloadMu.Unlock()
+	})
+
+	runHFCatalogDownload(key, "bs_polarformer_fp16.onnx", targetDir, []string{"model_bs_polarformer_float16.yaml"}, key)
+
+	weightData, err := os.ReadFile(filepath.Join(targetDir, "bs_polarformer_fp16.onnx"))
+	if err != nil {
+		t.Fatalf("weight not downloaded: %v", err)
+	}
+	if string(weightData) != "onnx-bytes" {
+		t.Errorf("weight content = %q", string(weightData))
+	}
+	yamlData, err := os.ReadFile(filepath.Join(targetDir, "model_bs_polarformer_float16.yaml"))
+	if err != nil {
+		t.Fatalf("extra file not downloaded: %v", err)
+	}
+	if !strings.Contains(string(yamlData), "dim_t") {
+		t.Errorf("unexpected yaml content: %q", string(yamlData))
+	}
+
+	downloadMu.RLock()
+	status := downloadJobs[key]
+	done := status != nil && status.Status == "done"
+	downloadMu.RUnlock()
+	if !done {
+		t.Errorf("download status should be done, got %+v", status)
+	}
+}
