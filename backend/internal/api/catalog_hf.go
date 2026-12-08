@@ -12,18 +12,25 @@ func loadHFCatalog() ([]byte, error) {
 }
 
 // hfCatalogModel mirrors a single model entry in hf_models.json with the
-// additional downloaded flag computed from disk.
+// additional downloaded flag computed from disk. Repo, TargetDir and
+// ExtraFiles are optional per-entry overrides; they fall back to the category
+// and finally to the root repo.
 type hfCatalogModel struct {
-	Name       string  `json:"name"`
-	Filename   string  `json:"filename"`
-	HFPath     string  `json:"hf_path"`
-	SizeMB     float64 `json:"size_mb"`
-	Downloaded bool    `json:"downloaded"`
+	Name       string   `json:"name"`
+	Filename   string   `json:"filename"`
+	HFPath     string   `json:"hf_path"`
+	SizeMB     float64  `json:"size_mb"`
+	Repo       string   `json:"repo,omitempty"`
+	TargetDir  string   `json:"target_dir,omitempty"`
+	ExtraFiles []string `json:"extra_files,omitempty"`
+	Downloaded bool     `json:"downloaded"`
 }
 
 type hfCatalogCategory struct {
-	Parent string           `json:"parent"`
-	Models []hfCatalogModel `json:"models"`
+	Parent    string           `json:"parent"`
+	Repo      string           `json:"repo,omitempty"`
+	TargetDir string           `json:"target_dir,omitempty"`
+	Models    []hfCatalogModel `json:"models"`
 }
 
 type hfCatalogRoot struct {
@@ -33,10 +40,17 @@ type hfCatalogRoot struct {
 }
 
 // isHFCatalogEntryDownloaded reports whether an HF catalog entry already exists
-// on disk. It first checks the default Demucs_Models download location and then
+// on disk. When the entry declares a target_dir it checks that exact location
+// first. It then falls back to the default Demucs_Models download location and
 // walks the known model roots looking for the filename anywhere underneath,
 // including inside model-specific subdirectories created by manual uploads.
 func isHFCatalogEntryDownloaded(entry hfCatalogModel) bool {
+	if entry.TargetDir != "" && entry.Filename != "" {
+		expected := filepath.Join(modelsBasePath(), filepath.FromSlash(entry.TargetDir), entry.Filename)
+		if _, err := os.Stat(expected); err == nil {
+			return true
+		}
+	}
 	if entry.HFPath != "" {
 		expected := filepath.Join(modelsBasePath(), "Demucs_Models", entry.HFPath)
 		if _, err := os.Stat(expected); err == nil {
@@ -91,9 +105,20 @@ func (s *Server) handleModelsCatalogHF(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for catName, cat := range catalog.Categories {
+		catRepo := cat.Repo
+		if catRepo == "" {
+			catRepo = catalog.Repo
+		}
 		for i := range cat.Models {
+			if cat.Models[i].Repo == "" {
+				cat.Models[i].Repo = catRepo
+			}
+			if cat.Models[i].TargetDir == "" {
+				cat.Models[i].TargetDir = cat.TargetDir
+			}
 			cat.Models[i].Downloaded = isHFCatalogEntryDownloaded(cat.Models[i])
 		}
+		cat.Repo = catRepo
 		catalog.Categories[catName] = cat
 	}
 

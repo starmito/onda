@@ -199,6 +199,8 @@
     filename?: string;
     hf_path?: string;
     repo?: string;
+    target_dir?: string;
+    extra_files?: string[];
     downloads?: number;
     likes?: number;
   }
@@ -225,6 +227,9 @@
       source: 'hf' as SourceType,
       hf_path: m.hf_path,
       filename: m.filename,
+      repo: m.repo,
+      target_dir: m.target_dir,
+      extra_files: m.extra_files,
     }));
 
     const demucsMapped: CombinedModel[] = (sourceFilter === 'uvr' || sourceFilter === 'hf' ? [] : demucsCatalog).map(m => ({
@@ -355,7 +360,7 @@
 
   function getRepoKey(model: CombinedModel): string {
     if (model.source === 'uvr') return model.huggingface_repo || model.name;
-    return 'Politrees/UVR_resources';
+    return model.repo || 'Politrees/UVR_resources';
   }
 
   async function startDownload(model: CombinedModel) {
@@ -395,18 +400,22 @@
           throw new Error('Model has no download source');
         }
       } else {
-        // HF model: download from Politrees/UVR_resources
-        const repo = 'Politrees/UVR_resources';
+        // HF catalog model: use its repo (falling back to the historical
+        // Politrees/UVR_resources) and honour per-entry destination/extras.
+        const repo = model.repo || 'Politrees/UVR_resources';
         pollKeys = [repo];
 
-        downloadModel(repo, model.hf_path).catch(err => {
+        downloadModel(repo, model.hf_path, {
+          targetDir: model.target_dir,
+          extraFiles: model.extra_files,
+        }).catch(err => {
           const errors = new Map(downloadErrors);
           errors.set(key, err.message || 'Download failed');
           downloadErrors = errors;
         });
 
-        // Also download .yaml if applicable
-        if (model.filename?.match(/\.(ckpt|pth)$/i)) {
+        // Also download .yaml if applicable (legacy entries without extra_files)
+        if (!model.extra_files?.length && model.filename?.match(/\.(ckpt|pth)$/i)) {
           const baseName = model.filename!.slice(0, model.filename!.lastIndexOf('.'));
           const yamlEntry = hfCatalog.find(m => m.filename === baseName + '.yaml');
           if (yamlEntry) {

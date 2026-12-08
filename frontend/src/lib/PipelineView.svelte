@@ -263,12 +263,13 @@
     if (!qf) return;
 
     const song = songNameForQueueFile(qf);
-    const confirmed = window.confirm(`¿Quitar "${qf.file.name}" de la cola? No se borrará el archivo original.`);
+    const confirmed = window.confirm(`¿Eliminar "${qf.file.name}" de la cola? Se borrará el archivo original y los stems generados. Esta acción no se puede deshacer.`);
     if (!confirmed) return;
 
     if (song) {
+      const inputName = qf.path?.split('/').pop() || qf.file.name;
       try {
-        await deleteQueueSong(song);
+        await deleteQueueSong(song, inputName);
       } catch (err: any) {
         showToast(`Error al quitar de la cola: ${err.message || 'unknown'}`, 'error');
         return;

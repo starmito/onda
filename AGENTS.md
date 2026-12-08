@@ -24,6 +24,13 @@ Reglas OBLIGATORIAS para cualquier agente que trabaje en este repositorio. Incum
   minutos u horas y puede agotar los 7,4 GB del host).
 - **Evidencia obligatoria** en el informe: el health del 3001 y el caso funcional concreto que probaste.
 
+## 🎭 E2E REAL DESDE LA UI — obligatorio (encargo FH3, 08-dic-2026)
+
+> **Todo cambio en una parte tocada debe incluir un E2E real desde la UI con Playwright, verificando la interfaz y el efecto en disco. Un `curl`, un test de API o una llamada directa al endpoint NO son E2E. Los E2E se ejecutan al final, contra el banco :3001, y se pega la salida real.**
+
+- Los E2E viven en `frontend/e2e/` y se lanzan con `npx playwright test` desde `frontend/`.
+- El navegador y `@playwright/test` son la excepción justificada para añadir dependencias de desarrollo.
+
 ## ✅ SIEMPRE
 
 - **Prueba solo lo que tocas**: antes de commitear ejecuta `tools/test-affected.sh`. Si la base no es `main`, pásala como argumento (`bash tools/test-affected.sh <base>`).

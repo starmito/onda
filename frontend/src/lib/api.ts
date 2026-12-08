@@ -310,6 +310,8 @@ export interface DownloadModelRequest {
   filename?: string;  // optional specific file to download
   category?: string;
   name?: string;
+  target_dir?: string;
+  extra_files?: string[];
 }
 
 export interface DownloadModelResponse {
@@ -331,9 +333,15 @@ export interface DownloadStatusResponse {
   source: string;
 }
 
-export async function downloadModel(repo: string, filename?: string): Promise<DownloadModelResponse> {
+export async function downloadModel(
+  repo: string,
+  filename?: string,
+  options: { targetDir?: string; extraFiles?: string[] } = {},
+): Promise<DownloadModelResponse> {
   const body: DownloadModelRequest = { source: 'huggingface', repo };
   if (filename) body.filename = filename;
+  if (options.targetDir) body.target_dir = options.targetDir;
+  if (options.extraFiles && options.extraFiles.length > 0) body.extra_files = options.extraFiles;
   const res = await fetch(`${API_BASE}/api/models/download`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -522,14 +530,24 @@ export async function clearQueue(): Promise<void> {
   }
 }
 
-export async function deleteQueueSong(song: string): Promise<{ status: string; song: string }> {
-  const res = await fetch(`${API_BASE}/api/queue/${encodeURIComponent(song)}`, {
+export interface DeleteQueueSongResult {
+  status: string;
+  song: string;
+  deleted?: string[];
+  missing?: string[];
+}
+
+export async function deleteQueueSong(song: string, inputName?: string): Promise<DeleteQueueSongResult> {
+  const params = new URLSearchParams();
+  params.set('delete_files', '1');
+  if (inputName) params.set('input', inputName);
+  const res = await fetch(`${API_BASE}/api/queue/${encodeURIComponent(song)}?${params.toString()}`, {
     method: 'DELETE',
   });
   if (!res.ok) {
     throw new Error(`Queue remove failed with status ${res.status}: ${res.statusText}`);
   }
-  return (await res.json()) as { status: string; song: string };
+  return (await res.json()) as DeleteQueueSongResult;
 }
 
 export async function cancelQueue(): Promise<{ status: string }> {
@@ -708,11 +726,14 @@ export interface HFModelEntry {
   hf_path: string;
   size_mb: number;
   category: string;
+  repo?: string;
+  target_dir?: string;
+  extra_files?: string[];
   downloaded: boolean;
 }
 
 export interface HfCatalogResponse {
-  categories: Record<string, { models: HFModelEntry[] }>;
+  categories: Record<string, { repo?: string; target_dir?: string; models: HFModelEntry[] }>;
 }
 
 export async function getModelCatalog(): Promise<UVRModelEntry[]> {
