@@ -1,5 +1,20 @@
 # Changelog
 
+## [v3.5.18] - 2026-12-08
+
+### Added
+- **Iconos Lucide en toda la interfaz**: trazo uniforme de 2 px, icono de app, favicon, `apple-touch-icon`, manifest y SVG fuente. Los emojis y símbolos antiguos desaparecen de los componentes.
+- **BS-Roformer SW 6-stem en el catálogo de descargas** (repo Blakus, licencia MIT), con aviso si la ficha del modelo no encaja con el motor y sin descargar si ya existe.
+- **Motor ZFTurbo actualizado** (`bs_roformer` y `mel_band_roformer` + `attend`) a la version de 2026-07-27.
+- **Banco de pruebas** en el puerto 3001 (`prueba.sh`), separado de produccion.
+
+### Fixed
+- **Cola de Onda**: un solo escaneo de VRAM al inicio de la cola y encadenado de trabajos sin volver a medir; los bloqueados se reintentan (hasta 3 veces) en vez de auto-fallarse a los 120 s; el escaneo se reinicia al empezar cada cola; eliminado el deadlock entre validacion y reintento.
+- **Mediciones de VRAM**: el hook de muestreo usa un puntero atomico, sin data race en los tests.
+- **Descargas de modelos**: el estado se serializa desde una copia bajo lock, sin data race entre la descarga y la UI.
+- **MelBandRoformer**: corregidas las dimensiones (`depth`, no `depth-1`).
+- **Input**: se borra el fichero correcto y el degradado lateral ocupa toda la barra.
+
 ## [v3.5.17] - 2026-09-25
 
 ### Fixed
