@@ -2,6 +2,16 @@ package api
 
 import "testing"
 
+// mockGPUUUID pins the GPU UUID used by the VRAM store so tests stay
+// deterministic across different hosts. It must be called before any code
+// path that creates or loads the measured-VRAM store.
+func mockGPUUUID(t *testing.T, uuid string) {
+	t.Helper()
+	orig := gpuUUIDProvider
+	t.Cleanup(func() { gpuUUIDProvider = orig })
+	gpuUUIDProvider = func() string { return uuid }
+}
+
 // mockResourceProviders replaces the GPU and host-memory providers with
 // generous mocks so pipeline tests are not affected by the real machine's
 // hardware. Tests that explicitly need low VRAM/RAM set the providers

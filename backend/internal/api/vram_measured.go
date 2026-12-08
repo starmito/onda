@@ -149,7 +149,17 @@ func (s *vramMeasuredStore) load() error {
 		if rec.PeakMBMax <= 0 || rec.PeakMBMax < vramMinimumMeasurableFootprintMB {
 			continue
 		}
+		wasLegacy := false
 		newKey := migrateVRAMMeasuredKey(oldKey)
+		if newKey != oldKey {
+			wasLegacy = true
+		}
+		// Assign a GPU UUID to keys that do not have one. Measurements taken
+		// before the current GPU was installed are marked "unknown" so they
+		// cannot be confused with measurements taken on the current card.
+		if isOldFormatVRAMKey(newKey) {
+			newKey = insertGPUUUIDIntoKey(newKey, migrateGPUUUIDForTimestamp(rec.LastTS))
+		}
 		// Discard keys that contain internal resolved values or flags that do
 		// not belong to the model family (e.g. demucs_segment on a RoFormer
 		// model, chunk_size in samples, or negative segment_size).
@@ -161,13 +171,33 @@ func (s *vramMeasuredStore) load() error {
 		// flags were captured. Treat them as wildcards so they still match
 		// future lookups for the same model/step/device. New-format keys keep
 		// their captured flags so exact-match lookup works.
-		if newKey != oldKey {
+		if wasLegacy {
 			rec.Captured = nil
 			rec.Flags = VRAMFlags{}
 		}
 		s.data[newKey] = rec
 	}
 	return nil
+}
+
+// isOldFormatVRAMKey reports whether a key uses the pre-GPU-UUID format:
+// model|step|device or model|step|device|flag=value... Legacy hash/duration
+// keys (model|step|device|hash|duration) are also considered old-format.
+func isOldFormatVRAMKey(key string) bool {
+	parts := strings.Split(key, "|")
+	if len(parts) < 3 {
+		return false
+	}
+	if len(parts) == 5 && !strings.Contains(parts[3], "=") && !strings.Contains(parts[4], "=") {
+		return true
+	}
+	if len(parts) == 3 {
+		return true
+	}
+	if len(parts) >= 4 && strings.Contains(parts[3], "=") {
+		return true
+	}
+	return false
 }
 
 func (s *vramMeasuredStore) save() error {
@@ -281,15 +311,22 @@ func (s *vramMeasuredStore) recordMeasuredAttempt(key string, rec MeasuredVRAMRe
 	s.data[key] = r
 }
 
-// vramMeasuredKey builds a stable lookup key for a model/step/device
+// vramMeasuredKey builds a stable lookup key for a model/step/device/gpu_uuid
 // combination. Captured flags are appended deterministically so multiple
 // measurements for the same model can coexist at different specificity levels.
-// When captured is empty the key is a wildcard (model|step|device only).
+// When captured is empty the key is a wildcard (model|step|device|gpu_uuid only).
 func vramMeasuredKey(modelName, stepType, device string, cfg VRAMConfig, captured map[string]bool) string {
-	base := fmt.Sprintf("%s|%s|%s",
+	return vramMeasuredKeyWithGPU(modelName, stepType, device, getGPUUUID(), cfg, captured)
+}
+
+// vramMeasuredKeyWithGPU is the testable version of vramMeasuredKey that lets
+// callers pin the GPU UUID instead of querying the host.
+func vramMeasuredKeyWithGPU(modelName, stepType, device, gpuUUID string, cfg VRAMConfig, captured map[string]bool) string {
+	base := fmt.Sprintf("%s|%s|%s|%s",
 		strings.ToLower(modelName),
 		strings.ToLower(stepType),
 		strings.ToLower(device),
+		strings.ToLower(gpuUUID),
 	)
 	if len(captured) == 0 {
 		return base
@@ -313,14 +350,15 @@ func vramMeasuredKey(modelName, stepType, device string, cfg VRAMConfig, capture
 // vramMeasuredKeyIsValid reports whether a key only contains flags and values
 // that can be produced by the UI. It rejects internal resolved values (e.g.
 // chunk_size in samples, segment_size=-1, demucs_segment on non-Demucs models)
-// so corrupt legacy keys cannot poison lookups.
+// so corrupt legacy keys cannot poison lookups. Valid keys have the form
+// model|step|device|gpu_uuid|[flag=value...].
 func vramMeasuredKeyIsValid(key string) bool {
 	parts := strings.Split(key, "|")
-	if len(parts) < 3 {
+	if len(parts) < 4 {
 		return false
 	}
 	stepType := strings.ToLower(parts[1])
-	for i := 3; i < len(parts); i++ {
+	for i := 4; i < len(parts); i++ {
 		kv := strings.SplitN(parts[i], "=", 2)
 		if len(kv) != 2 {
 			return false
@@ -444,20 +482,52 @@ func vramFlagsCaptured(cfg VRAMConfig, stepType string) map[string]bool {
 }
 
 // migrateVRAMMeasuredKey converts a legacy key (model|step|device|hash|duration)
-// to the new wildcard key (model|step|device). Keys that already conform to the
-// new format (segments after the third one are "flag=value") are returned
-// unchanged.
+// to the old-format wildcard key (model|step|device). Keys that already conform
+// to the new format (model|step|device|gpu_uuid|[flags]) are returned unchanged.
 func migrateVRAMMeasuredKey(oldKey string) string {
 	parts := strings.Split(oldKey, "|")
 	if len(parts) < 3 {
 		return oldKey
 	}
 	// Legacy keys have exactly 5 segments and the last two are a hash and a
-	// duration bucket (no '='). New keys use "flag=value" segments.
+	// duration bucket (no '=').
 	if len(parts) == 5 && !strings.Contains(parts[3], "=") && !strings.Contains(parts[4], "=") {
-		return vramMeasuredKey(parts[0], parts[1], parts[2], VRAMConfig{}, nil)
+		return fmt.Sprintf("%s|%s|%s", strings.ToLower(parts[0]), strings.ToLower(parts[1]), strings.ToLower(parts[2]))
 	}
 	return oldKey
+}
+
+// gpuUUIDInstallDate is the date after which the current production GPU was
+// installed. Measurements taken on or after this date without an explicit GPU
+// UUID are assumed to belong to the current GPU; older ones are marked
+// "unknown".
+var gpuUUIDInstallDate = time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC)
+
+// migrateGPUUUIDForTimestamp decides which GPU UUID to assign to a measurement
+// that was stored without one.
+func migrateGPUUUIDForTimestamp(ts time.Time) string {
+	if ts.IsZero() || ts.Before(gpuUUIDInstallDate) {
+		return "unknown"
+	}
+	return getGPUUUID()
+}
+
+// insertGPUUUIDIntoKey inserts gpuUUID into an old-format key right after the
+// device segment. Keys that already include a GPU UUID are returned unchanged.
+// The UUID is lower-cased so it matches the normalization used by
+// vramMeasuredKey regardless of how nvidia-smi reports it.
+func insertGPUUUIDIntoKey(key, gpuUUID string) string {
+	parts := strings.Split(key, "|")
+	if len(parts) < 3 {
+		return key
+	}
+	if len(parts) >= 4 && !strings.Contains(parts[3], "=") {
+		return key
+	}
+	newParts := make([]string, 0, len(parts)+1)
+	newParts = append(newParts, parts[0], parts[1], parts[2], strings.ToLower(gpuUUID))
+	newParts = append(newParts, parts[3:]...)
+	return strings.Join(newParts, "|")
 }
 
 // vramStepTypeForModel returns the canonical step type used for VRAM
@@ -562,85 +632,33 @@ func formatVRAMMeasuredFlags(rec MeasuredVRAMRecord) string {
 }
 
 // findMeasuredVRAMPeakInStore returns the representative measured peak and its
-// record for the requested configuration. The second result is false when no
-// measurement matches. The third result indicates the match level: "flags" for
-// a flag-compatible measurement, "model" for a model-level wildcard fallback.
-//
-// Lookup cascade:
-//  1. Measurements that capture every flag requested by the caller (full match).
-//  2. Measurements that capture some of the requested flags and are compatible
-//     with the rest (partial match).
-//  3. The model|step|device wildcard measurement, if it exists.
-//
-// Within each level the representative value (last success, then last, then
-// max) is used, and a failed job that peaked high can never hide a successful
-// measurement.
+// record for the requested configuration. It only accepts an exact match:
+// same model, same step, same device, same GPU UUID and same captured flags.
+// The model-level wildcard is intentionally ignored for fits/vram_mb; it is
+// exposed separately as historical_max_mb so the UI can still show the
+// conservative maximum.
 func findMeasuredVRAMPeakInStore(modelName, device string, cfg VRAMConfig) (MeasuredVRAMRecord, bool, vramMeasuredMatchLevel) {
 	stepType := vramStepTypeForModel(modelName)
-	prefix := vramMeasuredKey(modelName, stepType, device, VRAMConfig{}, nil)
-	records := getVRAMMeasuredStore().findByPrefix(prefix)
-	if len(records) == 0 {
+	captured := vramFlagsCaptured(cfg, stepType)
+	key := vramMeasuredKey(modelName, stepType, device, cfg, captured)
+	rec, ok := getVRAMMeasuredStore().get(key)
+	if !ok || rec.N <= 0 {
 		return MeasuredVRAMRecord{}, false, ""
 	}
-	reqFlags := vramFlagsFromConfig(cfg)
-	reqCaptured := vramFlagsCaptured(cfg, stepType)
+	return rec, true, vramMeasuredMatchFlags
+}
 
-	var fullMatches []MeasuredVRAMRecord
-	var partialMatches []MeasuredVRAMRecord
-	var wildcards []MeasuredVRAMRecord
-
-	for i := range records {
-		r := records[i]
-		if len(r.Captured) == 0 {
-			wildcards = append(wildcards, r)
-			continue
-		}
-		if !vramFlagsMatch(r, reqFlags, reqCaptured) {
-			continue
-		}
-		if capturesAll(r.Captured, reqCaptured) {
-			fullMatches = append(fullMatches, r)
-		} else {
-			partialMatches = append(partialMatches, r)
-		}
+// findHistoricalMaxVRAMInStore returns the model-level wildcard measurement for
+// the current GPU, if any. It is used by the calculator to show the historical
+// maximum without letting it influence fits.
+func findHistoricalMaxVRAMInStore(modelName, device string) (MeasuredVRAMRecord, bool) {
+	stepType := vramStepTypeForModel(modelName)
+	key := vramMeasuredKey(modelName, stepType, device, VRAMConfig{}, nil)
+	rec, ok := getVRAMMeasuredStore().get(key)
+	if !ok || rec.N <= 0 {
+		return MeasuredVRAMRecord{}, false
 	}
-
-	pick := func(matches []MeasuredVRAMRecord) MeasuredVRAMRecord {
-		if len(matches) == 1 {
-			return matches[0]
-		}
-		// Prefer records with successful attempts, then the most recent success,
-		// then the most specific capture, then the most recent measurement.
-		// Never pick by peak: a failed job that peaked high must not hide a
-		// successful measurement.
-		sort.SliceStable(matches, func(i, j int) bool {
-			si := matches[i].SuccessCount > 0
-			sj := matches[j].SuccessCount > 0
-			if si != sj {
-				return si
-			}
-			if !matches[i].LastSuccessTS.Equal(matches[j].LastSuccessTS) {
-				return matches[i].LastSuccessTS.After(matches[j].LastSuccessTS)
-			}
-			if len(matches[i].Captured) != len(matches[j].Captured) {
-				return len(matches[i].Captured) > len(matches[j].Captured)
-			}
-			return matches[i].LastTS.After(matches[j].LastTS)
-		})
-		return matches[0]
-	}
-
-	if len(fullMatches) > 0 {
-		return pick(fullMatches), true, vramMeasuredMatchFlags
-	}
-	if len(partialMatches) > 0 {
-		return pick(partialMatches), true, vramMeasuredMatchFlags
-	}
-	if len(wildcards) > 0 {
-		return pick(wildcards), true, vramMeasuredMatchModel
-	}
-
-	return MeasuredVRAMRecord{}, false, ""
+	return rec, true
 }
 
 

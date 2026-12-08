@@ -51,6 +51,11 @@ func TestMain(m *testing.M) {
 
 	os.Setenv("ONDA_ROOT", ondaTestRoot)
 
+	// Pin the GPU UUID for the whole test suite so VRAM store keys are
+	// deterministic across hosts. Individual tests can override this with
+	// mockGPUUUID if they need a different UUID.
+	gpuUUIDProvider = func() string { return "test-gpu-uuid" }
+
 	if got := findProjectRoot(); got != ondaTestRoot {
 		fmt.Fprintf(
 			os.Stderr,
