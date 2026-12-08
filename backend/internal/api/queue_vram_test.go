@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -229,5 +230,144 @@ echo "stem" > "$output/vocals.wav"
 	}
 	if strings.TrimSpace(string(count)) != "2" {
 		t.Errorf("expected counter=2 after one retry, got %q", string(count))
+	}
+}
+
+func TestHandleQueueClear_ResetsVRAMScan(t *testing.T) {
+	setupQueueTestRoot(t)
+	s := newQueueTestServer(t)
+
+	s.jobsMu.Lock()
+	s.jobs["song"] = &JobState{Song: "song", Status: "waiting"}
+	s.jobsMu.Unlock()
+
+	s.queueVramMu.Lock()
+	s.queueVramChecked = true
+	s.queueVramMaxRequired = 1234
+	s.queueVramMu.Unlock()
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/queue", nil)
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+
+	s.queueVramMu.Lock()
+	checked := s.queueVramChecked
+	maxReq := s.queueVramMaxRequired
+	s.queueVramMu.Unlock()
+
+	if checked {
+		t.Error("expected queueVramChecked to be reset")
+	}
+	if maxReq != 0 {
+		t.Errorf("expected queueVramMaxRequired=0, got %d", maxReq)
+	}
+}
+
+func TestWorker_ResetsVRAMScanForNewQueue(t *testing.T) {
+	root := setupQueueTestRoot(t)
+
+	// Create a dummy input file; handleSeparate only needs it to exist for
+	// path normalization, the fake pipeline does not read it.
+	inputPath := filepath.Join(root, "input", "song1.wav")
+	fakeAudioWav(t, inputPath, 1)
+
+	fakePipeline := filepath.Join(root, "pipeline.sh")
+	if err := os.WriteFile(fakePipeline, []byte(fakePipelineScript("vocals.wav")), 0o755); err != nil {
+		t.Fatalf("failed to write fake pipeline: %v", err)
+	}
+	t.Setenv("ONDA_PIPELINE_SCRIPT", fakePipeline)
+
+	// Disable VRAM sampling so we count only queue-level scans.
+	origSampler := recordMeasuredVRAMPeak
+	recordMeasuredVRAMPeak = func(context.Context, string, string, VRAMConfig, <-chan bool) {}
+	defer func() { recordMeasuredVRAMPeak = origSampler }()
+
+	var calls atomic.Int32
+	origGPU := gpuInfoProvider
+	defer func() { gpuInfoProvider = origGPU }()
+	gpuInfoProvider = func() GPUInfoResponse {
+		calls.Add(1)
+		return GPUInfoResponse{OK: true, VRAMFreeMB: 50000, VRAMTotalMB: 50000}
+	}
+
+	origRAM := hostMemoryProvider
+	defer func() { hostMemoryProvider = origRAM }()
+	hostMemoryProvider = func() (int, int, bool) {
+		return 32000, 32000, true
+	}
+
+	s := newQueueTestServer(t)
+	go s.worker()
+
+	body := `{"input":"/app/input/song1.wav","vocal_model":"BS_Roformer_Viperx"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/separate", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, req)
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("expected 202 for first queue, got %d: %s", rr.Code, rr.Body.String())
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for {
+		s.jobsMu.RLock()
+		st := s.jobs["song1"].Status
+		s.jobsMu.RUnlock()
+		if st == "done" || st == "error" || st == "blocked_no_gpu" {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("timeout waiting for first job")
+		default:
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("expected 1 GPU scan for first queue, got %d", got)
+	}
+
+	// Clear the queue manually; this must reset the VRAM scan state.
+	reqClear := httptest.NewRequest(http.MethodDelete, "/api/queue", nil)
+	rrClear := httptest.NewRecorder()
+	s.mux.ServeHTTP(rrClear, reqClear)
+	if rrClear.Code != http.StatusOK {
+		t.Fatalf("expected 200 on clear, got %d: %s", rrClear.Code, rrClear.Body.String())
+	}
+
+	// Second queue after clear must trigger a fresh GPU scan.
+	req2 := httptest.NewRequest(http.MethodPost, "/api/separate", strings.NewReader(body))
+	req2.Header.Set("Content-Type", "application/json")
+	rr2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr2, req2)
+	if rr2.Code != http.StatusAccepted {
+		t.Fatalf("expected 202 for second queue, got %d: %s", rr2.Code, rr2.Body.String())
+	}
+
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel2()
+	for {
+		s.jobsMu.RLock()
+		st := s.jobs["song1"].Status
+		s.jobsMu.RUnlock()
+		if st == "done" || st == "error" || st == "blocked_no_gpu" {
+			break
+		}
+		select {
+		case <-ctx2.Done():
+			t.Fatal("timeout waiting for second job")
+		default:
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("expected 2 GPU scans total (one per queue), got %d", got)
 	}
 }

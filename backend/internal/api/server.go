@@ -1221,13 +1221,15 @@ func (s *Server) cancelCurrentJob() {
 // DELETE /api/queue
 func (s *Server) handleQueueClear(w http.ResponseWriter, r *http.Request) {
 	s.jobsMu.Lock()
-	defer s.jobsMu.Unlock()
 
 	s.cancelCurrentJob()
 
 	// Clear all jobs
 	s.jobs = make(map[string]*JobState)
 	s.nextIndex = 0
+
+	s.jobsMu.Unlock()
+	s.resetQueueVRAMScan()
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "cleared"})
@@ -1318,6 +1320,15 @@ func markJobBlockedNoGPU(state *JobState, reason string) string {
 	state.BlockedReasonMsg = reason
 	state.Progress = 0
 	return reason
+}
+
+// resetQueueVRAMScan clears the queue-wide VRAM validation state so the next
+// queue starts with a fresh GPU reading.
+func (s *Server) resetQueueVRAMScan() {
+	s.queueVramMu.Lock()
+	s.queueVramChecked = false
+	s.queueVramMaxRequired = 0
+	s.queueVramMu.Unlock()
 }
 
 // validateJobVRAM decides whether a job may run under the queue-wide VRAM
@@ -3235,6 +3246,35 @@ func (s *Server) handleSeparate(w http.ResponseWriter, r *http.Request) {
 	// Check if song is already in the queue. Allow re-queuing if the previous
 	// job is in a terminal state (done or error) so retries don't get stuck.
 	s.jobsMu.Lock()
+	if existing, exists := s.jobs[song]; exists {
+		if existing.Status != "done" && existing.Status != "error" {
+			s.jobsMu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			json.NewEncoder(w).Encode(map[string]string{
+				"error": "song already queued",
+			})
+			return
+		}
+	}
+
+	// Detect the first job of a new queue and reset the VRAM scan state so
+	// the next queue gets a fresh GPU reading.
+	queueWasEmpty := true
+	for _, state := range s.jobs {
+		if state.Status == "waiting" || state.Status == "processing" {
+			queueWasEmpty = false
+			break
+		}
+	}
+	s.jobsMu.Unlock()
+
+	if queueWasEmpty {
+		s.resetQueueVRAMScan()
+	}
+
+	s.jobsMu.Lock()
+	// Re-check duplicate after the brief window above.
 	if existing, exists := s.jobs[song]; exists {
 		if existing.Status != "done" && existing.Status != "error" {
 			s.jobsMu.Unlock()
