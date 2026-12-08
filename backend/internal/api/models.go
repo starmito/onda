@@ -900,29 +900,30 @@ func removePartialFiles(destPath string) {
 	_ = os.Remove(destPath + ".incomplete")
 }
 
-// findExistingDownload returns an in-flight download matching the request.
-// For huggingface sources it matches by repo; for direct sources by URL.
-func findExistingDownload(req DownloadRequest) *DownloadStatus {
+// findExistingDownload returns a snapshot of an in-flight download matching the
+// request. For huggingface sources it matches by repo; for direct sources by URL.
+// The returned value is a copy taken under downloadMu so it is safe to serialize.
+func findExistingDownload(req DownloadRequest) (DownloadStatus, bool) {
 	downloadMu.RLock()
 	defer downloadMu.RUnlock()
 
 	if req.Source == "huggingface" && req.Repo != "" {
 		if job, ok := downloadJobs[req.Repo]; ok && job.Status == "downloading" {
-			return job
+			return *job, true
 		}
 	}
 	if req.Source == "direct" && req.URL != "" {
 		if job, ok := downloadJobs[req.URL]; ok && job.Status == "downloading" {
-			return job
+			return *job, true
 		}
 		// Also check dependency-style keys (filename@url).
 		if req.Filename != "" {
 			if job, ok := downloadJobs[req.Filename+"@"+req.URL]; ok && job.Status == "downloading" {
-				return job
+				return *job, true
 			}
 		}
 	}
-	return nil
+	return DownloadStatus{}, false
 }
 
 // handleModelsList scans the models directory and returns a JSON listing.
@@ -1215,8 +1216,8 @@ func (s *Server) handleModelsDownload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		// If the same repo is already downloading, return the existing job.
-		if existing := findExistingDownload(req); existing != nil {
+		// If the same repo is already downloading, return a snapshot of it.
+		if existing, ok := findExistingDownload(req); ok {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusAccepted)
 			json.NewEncoder(w).Encode(existing)
@@ -1241,6 +1242,7 @@ func (s *Server) handleModelsDownload(w http.ResponseWriter, r *http.Request) {
 		}
 		downloadMu.Lock()
 		downloadJobs[req.Repo] = status
+		snapshot := *status
 		downloadMu.Unlock()
 
 		// Launch async download
@@ -1248,7 +1250,7 @@ func (s *Server) handleModelsDownload(w http.ResponseWriter, r *http.Request) {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
-		json.NewEncoder(w).Encode(status)
+		json.NewEncoder(w).Encode(snapshot)
 		return
 	}
 
@@ -1310,8 +1312,8 @@ func (s *Server) handleModelsDownload(w http.ResponseWriter, r *http.Request) {
 			req.Filename = filepath.Base(req.URL)
 		}
 
-		// If the same URL is already downloading, return the existing job.
-		if existing := findExistingDownload(req); existing != nil {
+		// If the same URL is already downloading, return a snapshot of it.
+		if existing, ok := findExistingDownload(req); ok {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusAccepted)
 			json.NewEncoder(w).Encode(existing)
@@ -1348,6 +1350,7 @@ func (s *Server) handleModelsDownload(w http.ResponseWriter, r *http.Request) {
 		}
 		downloadMu.Lock()
 		downloadJobs[req.URL] = status
+		snapshot := *status
 		downloadMu.Unlock()
 
 		// Launch async download
@@ -1424,7 +1427,7 @@ func (s *Server) handleModelsDownload(w http.ResponseWriter, r *http.Request) {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
-		json.NewEncoder(w).Encode(status)
+		json.NewEncoder(w).Encode(snapshot)
 		return
 	}
 
@@ -1450,8 +1453,10 @@ func (s *Server) handleModelsDownloadStatus(w http.ResponseWriter, r *http.Reque
 	repo := r.URL.Query().Get("repo")
 	url := r.URL.Query().Get("url")
 
-	var job *DownloadStatus
+	var snapshot DownloadStatus
+	var found bool
 	downloadMu.RLock()
+	var job *DownloadStatus
 	if repo != "" {
 		job = downloadJobs[repo]
 		// HF pair downloads are keyed as repo#weightPath; allow lookup by repo.
@@ -1476,9 +1481,13 @@ func (s *Server) handleModelsDownloadStatus(w http.ResponseWriter, r *http.Reque
 			}
 		}
 	}
+	if job != nil {
+		snapshot = *job
+		found = true
+	}
 	downloadMu.RUnlock()
 
-	if job == nil {
+	if !found {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
 		lookup := repo
@@ -1493,7 +1502,7 @@ func (s *Server) handleModelsDownloadStatus(w http.ResponseWriter, r *http.Reque
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(job)
+	json.NewEncoder(w).Encode(snapshot)
 }
 
 // handleModelsDownloadCancel cancels an in-progress download and cleans up
@@ -1551,12 +1560,13 @@ func (s *Server) handleModelsDownloadCancel(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// If already finished, just return the current state.
+	// If already finished, just return a snapshot of the current state.
 	if job.Status != "downloading" {
+		snapshot := *job
 		downloadMu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(job)
+		json.NewEncoder(w).Encode(snapshot)
 		return
 	}
 
@@ -1568,13 +1578,14 @@ func (s *Server) handleModelsDownloadCancel(w http.ResponseWriter, r *http.Reque
 	job.Progress = "Cancelled"
 	job.Error = "cancelled by user"
 	job.Percentage = 0
+	snapshot := *job
 	downloadMu.Unlock()
 
-	removePartialFiles(job.DestPath)
+	removePartialFiles(snapshot.DestPath)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(job)
+	json.NewEncoder(w).Encode(snapshot)
 }
 
 // runHuggingFaceDownload executes a HuggingFace download. When filename is
