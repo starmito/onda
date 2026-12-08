@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = [pytest.mark.slow, pytest.mark.integration]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PIPELINE_SH = REPO_ROOT / "pipeline.sh"

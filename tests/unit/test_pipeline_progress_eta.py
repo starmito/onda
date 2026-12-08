@@ -277,6 +277,8 @@ class TestProgressTracker:
         assert r["eta"] <= 200, f"ETA spiked unrealistically: {r['eta']}"
 
 
+@pytest.mark.slow
+@pytest.mark.integration
 class TestPipelineStepsProgress:
     """Integration tests for pipeline.sh --steps progress behaviour."""
 

@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # Onda v3.5.6 — Contenedor unificado (Python + Go + Svelte)
 # GPU auto-detect en runtime via entrypoint.sh
 # Build: docker compose build
@@ -11,13 +12,20 @@ ARG GUI_VERSION
 ENV VITE_ONDA_VERSION=$GUI_VERSION
 
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci --silent
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --silent
 COPY frontend/ ./
 RUN npm run build
 
 # ── Stage 2: Compilar backend Go ────────────────────────
 FROM golang:1.26-alpine AS go-builder
 WORKDIR /src
+
+# Descargar dependencias primero para cachear la capa de módulos.
+COPY backend/go.mod backend/go.sum ./backend/
+RUN cd backend && go mod download
+
+# Ahora copiar el código fuente (cambios frecuentes) y compilar.
 COPY backend/ ./backend/
 COPY --from=frontend-builder /src/dist/ ./backend/internal/api/dist/
 COPY VERSION ./
@@ -40,26 +48,30 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 RUN python3.14 -m venv /opt/venv && \
-    /opt/venv/bin/pip install --no-cache-dir --upgrade pip setuptools wheel
+    /opt/venv/bin/pip install --upgrade pip setuptools wheel
 
-RUN /opt/venv/bin/pip install --no-cache-dir torch==2.14.0+cpu torchvision==0.29.0+cpu --index-url https://download.pytorch.org/whl/cpu
+RUN --mount=type=cache,target=/root/.cache/pip \
+    /opt/venv/bin/pip install torch==2.14.0+cpu torchvision==0.29.0+cpu --index-url https://download.pytorch.org/whl/cpu
 
 # Demucs 4.1.0 con --no-deps (torch ya esta instalado; sphn es su nueva dependencia)
-RUN /opt/venv/bin/pip install --no-cache-dir demucs==4.1.0 --no-deps sphn==0.2.1
+RUN --mount=type=cache,target=/root/.cache/pip \
+    /opt/venv/bin/pip install demucs==4.1.0 --no-deps sphn==0.2.1
 RUN printf '#!/bin/bash\ncd /tmp\nexec python -m demucs "$@"\n' > /opt/venv/bin/demucs && \
     chmod +x /opt/venv/bin/demucs
 
 # Dependencias comunes SIN torch (numpy, scipy, etc.)
 COPY requirements-common.txt /tmp/
-RUN SKLEARN_ALLOW_DEPRECATED_SKLEARN_PACKAGE_INSTALL=True \
-    /opt/venv/bin/pip install --no-cache-dir -r /tmp/requirements-common.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    SKLEARN_ALLOW_DEPRECATED_SKLEARN_PACKAGE_INSTALL=True \
+    /opt/venv/bin/pip install -r /tmp/requirements-common.txt
 
 # Paquetes que dependen de torch (torch CPU ya está instalado, pip NO descargará CUDA)
 # NOTA: no se instalan asteroid/torch_audiomentations porque arrastran torchaudio,
 # y Onda v3.5.6 usa demucs 4.1.0 que no lo necesita.
 # NOTA: diffq y torchcodec se omiten porque no se usan (diffq solo para modelos
 # cuantizados de demucs; torchcodec no es requerido por ningun paquete ni importado por Onda).
-RUN /opt/venv/bin/pip install --no-cache-dir \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    /opt/venv/bin/pip install \
     pytorch_lightning ml_collections \
     rotary_embedding_torch \
     transformers timm torchmetrics julius
@@ -69,8 +81,6 @@ FROM ubuntu:26.04 AS runtime
 
 ARG USER_UID=1000
 ARG USER_GID=1000
-ARG ONDAP_VERSION
-ENV ONDAP_VERSION=${ONDAP_VERSION:-unknown}
 
 # Solo lo necesario para PRODUCCIÓN (sin build-essential)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -84,13 +94,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     sox=14.7.0.9+ds1-1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Python deps (desde python-base)
+# Python deps (desde python-base) — capa pesada; debe cachearse independientemente
+# de la versión de la aplicación.
 COPY --from=python-base /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 # Go backend
 COPY --from=go-builder /onda-backend /usr/local/bin/onda-backend
 RUN chmod +x /usr/local/bin/onda-backend
+
+# La versión solo cambia aquí, después de las capas pesadas.
+ARG ONDAP_VERSION
+ENV ONDAP_VERSION=${ONDAP_VERSION:-unknown}
 
 # Pipeline script
 COPY pipeline.sh /app/pipeline.sh

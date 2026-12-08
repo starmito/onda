@@ -8,6 +8,8 @@ error de CUDA.
 
 import pytest
 
+pytestmark = pytest.mark.gpu
+
 
 def test_torch_wheel_includes_sm75():
     """La rueda de torch instalada debe incluir soporte sm_75.

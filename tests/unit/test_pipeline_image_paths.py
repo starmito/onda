@@ -125,6 +125,8 @@ class TestPipelineInvokedPathsExist:
             )
 
 
+@pytest.mark.slow
+@pytest.mark.integration
 class TestTrackerFailureIsVisible:
     """Un fallo del progress tracker debe dejarse ver, no tragarse."""
 
