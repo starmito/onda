@@ -1425,6 +1425,66 @@ func TestHandleQueueRemoveSong_MissingSong(t *testing.T) {
 	}
 }
 
+func TestHandleQueueRemoveSong_NoJobDeleteFilesSucceeds(t *testing.T) {
+	root := setupQueueTestRoot(t)
+	s := newQueueTestServer(t)
+
+	inputPath := filepath.Join(root, "input", "song.wav")
+	if err := os.WriteFile(inputPath, []byte("audio-bytes"), 0o644); err != nil {
+		t.Fatalf("failed to create input: %v", err)
+	}
+	songDir := filepath.Join(root, "output", "song")
+	if err := os.MkdirAll(songDir, 0o755); err != nil {
+		t.Fatalf("failed to create output dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(songDir, "vocals.wav"), []byte("stem"), 0o644); err != nil {
+		t.Fatalf("failed to create stem: %v", err)
+	}
+
+	// No job in s.jobs: the UI listed a file that was never queued.
+	req := httptest.NewRequest(http.MethodDelete, "/api/queue/song?delete_files=1&input=song.wav", nil)
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var resp struct {
+		Status  string   `json:"status"`
+		Song    string   `json:"song"`
+		Deleted []string `json:"deleted"`
+		Missing []string `json:"missing"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if resp.Status != "removed" || resp.Song != "song" {
+		t.Errorf("unexpected response: %+v", resp)
+	}
+	if len(resp.Deleted) != 2 {
+		t.Errorf("expected 2 deleted entries, got %v", resp.Deleted)
+	}
+	if _, err := os.Stat(inputPath); !os.IsNotExist(err) {
+		t.Errorf("input file should be deleted, stat err = %v", err)
+	}
+	if _, err := os.Stat(songDir); !os.IsNotExist(err) {
+		t.Errorf("output dir should be deleted, stat err = %v", err)
+	}
+}
+
+func TestHandleQueueRemoveSong_NoJobNoDeleteFilesIs404(t *testing.T) {
+	setupQueueTestRoot(t)
+	s := newQueueTestServer(t)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/queue/song", nil)
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", rr.Code, rr.Body.String())
+	}
+}
+
 func TestHandleQueueRemoveSong_DeletesInputAndOutput(t *testing.T) {
 	root := setupQueueTestRoot(t)
 	s := newQueueTestServer(t)

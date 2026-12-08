@@ -1356,7 +1356,11 @@ func (s *Server) handleQueueRemoveSong(w http.ResponseWriter, r *http.Request) {
 
 	s.jobsMu.Lock()
 	job, ok := s.jobs[song]
-	if !ok {
+
+	// Without delete_files a missing job is an error: the endpoint only removes
+	// queued jobs. With delete_files the UI may list files from input/ that
+	// never had a job, so the deletion is idempotent and must still clean disk.
+	if !ok && !deleteFiles {
 		s.jobsMu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
@@ -1365,7 +1369,7 @@ func (s *Server) handleQueueRemoveSong(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var done chan struct{}
-	if job.Status == "processing" {
+	if ok && job.Status == "processing" {
 		done = s.currentDone
 		s.cancelCurrentJob()
 	}
@@ -1382,7 +1386,7 @@ func (s *Server) handleQueueRemoveSong(w http.ResponseWriter, r *http.Request) {
 	// The caller asked to delete files on disk: make sure the pipeline process
 	// is really gone before touching its input/output. Cancelling is not enough
 	// if the process is stuck, so wait for cmd.Wait to return (or time out).
-	if job.Status == "processing" {
+	if ok && job.Status == "processing" {
 		s.jobsMu.Unlock()
 		if !waitForClose(done, queueDeleteWaitTimeout) {
 			w.Header().Set("Content-Type", "application/json")
