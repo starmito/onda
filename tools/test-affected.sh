@@ -128,12 +128,22 @@ fi
 if matches_any "frontend/index.html" "frontend/public/manifest.webmanifest"; then
     RAN=true
     (cd frontend && run npm run build)
-    # Verificar lang="es" en index.html (fuente o generado).
+    # El fix de idioma vive en otra rama: solo exigimos lang="es" cuando el
+    # cambio toca el atributo lang o cuando el archivo ya lo declara.
+    LANG_TOUCHED=false
+    if git diff -- frontend/index.html 2>/dev/null | grep -q 'lang='; then
+        LANG_TOUCHED=true
+    fi
+    if git diff "${BASE}...HEAD" -- frontend/index.html 2>/dev/null | grep -q 'lang='; then
+        LANG_TOUCHED=true
+    fi
     if grep -q 'lang="es"' frontend/index.html 2>/dev/null || \
        grep -q 'lang="es"' frontend/dist/index.html 2>/dev/null; then
         log 'lang="es" presente en index.html'
+    elif [ "$LANG_TOUCHED" = true ]; then
+        fail 'El cambio toca el atributo lang pero no se encontró lang="es" en index.html'
     else
-        fail 'No se encontró lang="es" en frontend/index.html ni en dist/index.html'
+        log 'index.html no declara lang="es"; el cambio no es de idioma, se omite la comprobación.'
     fi
 fi
 

@@ -32,13 +32,19 @@ fi
 
 mkdir -p .hermes
 
-# ── compilar backend ─────────────────────────────────────────────────────────
-log "Compilando backend..."
-(cd backend && CGO_ENABLED=0 go build -o "../$BACKEND_DEV" ./cmd/onda/)
-
-# ── compilar frontend ────────────────────────────────────────────────────────
+# ── compilar frontend (primero, el backend lo embebe al compilar) ─────────────
 log "Compilando frontend..."
 (cd frontend && npm run build)
+
+# Sincronizar el dist recién generado al directorio que embebe el backend
+# (mismo paso que hace el Dockerfile antes de compilar el backend).
+log "Sincronizando frontend/dist -> backend/internal/api/dist..."
+rm -rf backend/internal/api/dist
+cp -a frontend/dist backend/internal/api/dist
+
+# ── compilar backend (embebe el dist recién generado) ────────────────────────
+log "Compilando backend..."
+(cd backend && CGO_ENABLED=0 go build -o "../$BACKEND_DEV" ./cmd/onda/)
 
 # ── copiar al contenedor ─────────────────────────────────────────────────────
 log "Copiando binario y frontend a $CONTAINER..."
