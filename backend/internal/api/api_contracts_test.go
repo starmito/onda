@@ -6,8 +6,24 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"testing"
+)
+
+const (
+	// anyMethodMark es el método que documenta las rutas registradas sin método.
+	anyMethodMark = "ANY"
+	// routePathPrefix restringe el contrato a las rutas de la API.
+	routePathPrefix = "/api/"
+)
+
+var (
+	// docRouteRe extrae método y ruta de una fila de la tabla del contrato.
+	docRouteRe = regexp.MustCompile("\\|\\s*([A-Z]+)\\s*\\|\\s*`(/api/[^`]+)`")
+	// serverRouteRe extrae método (opcional) y ruta de cada HandleFunc del servidor.
+	serverRouteRe = regexp.MustCompile(`HandleFunc\("(?:([A-Z]+) )?(/api/[^"]+)"`)
 )
 
 // assertFieldExistsAndIs checks that m[key] exists and has one of the wanted types.
@@ -62,6 +78,77 @@ func newContractsTestServer(t *testing.T) *Server {
 	s.mux.HandleFunc("GET /api/results", s.handleResults)
 	s.mux.HandleFunc("GET /api/storage/usage", s.handleStorageUsage)
 	return s
+}
+
+// parseRoutes devuelve un mapa ruta -> conjunto de métodos a partir de las
+// coincidencias de re en src. El grupo 1 es el método (opcional) y el grupo 2 la ruta.
+func parseRoutes(re *regexp.Regexp, src string) map[string]map[string]bool {
+	routes := make(map[string]map[string]bool)
+	for _, m := range re.FindAllStringSubmatch(src, -1) {
+		method := m[1]
+		if method == "" {
+			method = anyMethodMark
+		}
+		path := m[2]
+		if !strings.HasPrefix(path, routePathPrefix) {
+			continue
+		}
+		if routes[path] == nil {
+			routes[path] = make(map[string]bool)
+		}
+		routes[path][method] = true
+	}
+	return routes
+}
+
+// methodNames devuelve los métodos de un conjunto ordenados para un mensaje estable.
+func methodNames(methods map[string]bool) []string {
+	names := make([]string, 0, len(methods))
+	for name := range methods {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// TestContract_DocumentedRoutesExist garantiza que docs/api-contract.md y las
+// rutas registradas en server.go coinciden en ambos sentidos (por path).
+func TestContract_DocumentedRoutesExist(t *testing.T) {
+	docBytes, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "api-contract.md"))
+	if err != nil {
+		t.Fatalf("no se pudo leer docs/api-contract.md: %v", err)
+	}
+	serverBytes, err := os.ReadFile("server.go")
+	if err != nil {
+		t.Fatalf("no se pudo leer server.go: %v", err)
+	}
+
+	documented := parseRoutes(docRouteRe, string(docBytes))
+	registered := parseRoutes(serverRouteRe, string(serverBytes))
+
+	for path := range documented {
+		if _, ok := registered[path]; !ok {
+			t.Errorf("ruta documentada en docs/api-contract.md pero no registrada en server.go: %s", path)
+		}
+	}
+	for path := range registered {
+		if _, ok := documented[path]; !ok {
+			t.Errorf("ruta registrada en server.go pero no documentada en docs/api-contract.md: %s", path)
+		}
+	}
+
+	// Comprobación adicional del método cuando el contrato lo declara explícitamente.
+	for path, docMethods := range documented {
+		regMethods, ok := registered[path]
+		if !ok || docMethods[anyMethodMark] || regMethods[anyMethodMark] {
+			continue
+		}
+		for method := range docMethods {
+			if !regMethods[method] {
+				t.Errorf("ruta %s documentada con método %s pero registrada con %v", path, method, methodNames(regMethods))
+			}
+		}
+	}
 }
 
 func TestContract_Health(t *testing.T) {
@@ -253,15 +340,15 @@ func TestContract_QueueStatus(t *testing.T) {
 	// Seed one job so the response is populated.
 	zero := 0
 	s.jobs["testsong"] = &JobState{
-		Song:       "testsong",
-		Status:     "waiting",
-		Progress:   0,
-		ETA:        &zero,
-		Elapsed:    0,
-		Index:      0,
+		Song:        "testsong",
+		Status:      "waiting",
+		Progress:    0,
+		ETA:         &zero,
+		Elapsed:     0,
+		Index:       0,
 		CurrentStep: 1,
 		TotalSteps:  2,
-		StepName:   "Vocal",
+		StepName:    "Vocal",
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/queue/status", nil)
