@@ -1,6 +1,7 @@
 {
   "name": "Onda",
   "short_name": "Onda",
+  "lang": "es",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#00b388",
