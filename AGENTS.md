@@ -31,6 +31,16 @@ Reglas OBLIGATORIAS para cualquier agente que trabaje en este repositorio. Incum
 - Los E2E viven en `frontend/e2e/` y se lanzan con `npx playwright test` desde `frontend/`.
 - El navegador y `@playwright/test` son la excepción justificada para añadir dependencias de desarrollo.
 
+## 🔌 CONTRATO DE API — obligatorio (08-dic-2026)
+
+`docs/api-contract.md` es la lista canónica de las rutas `/api/...` registradas en `NewServer`
+(`backend/internal/api/server.go`). Cualquier ruta nueva, renombrada o eliminada debe actualizar ese
+documento **en el mismo commit**.
+
+`TestContract_DocumentedRoutesExist` compara el documento con `server.go` **en los dos sentidos**:
+falla si una ruta documentada no está registrada o si una ruta registrada no está documentada.
+No se acepta un cambio de rutas con ese test en rojo.
+
 ## ✅ SIEMPRE
 
 - **Prueba solo lo que tocas**: antes de commitear ejecuta `tools/test-affected.sh`. Si la base no es `main`, pásala como argumento (`bash tools/test-affected.sh <base>`).
@@ -52,6 +62,17 @@ Reglas OBLIGATORIAS para cualquier agente que trabaje en este repositorio. Incum
 - Commits conventional (`feat:`, `fix:`, `test:`, `refactor:`, `docs:`, `chore:`) y **push de tu rama de trabajo** (`origin/trabajo/<tema>`). **NUNCA** cambies `VERSION` ni crees tags: eso es solo para publicar una versión, y lo decide Adri (ver la norma de abajo).
 - La versión sale del fichero `VERSION` en la raíz del repo. `build.sh` y `deploy.sh` leen `VERSION` y validan que `onda/_version.py`, `pyproject.toml` y `frontend/package.json` coincidan. NUNCA hardcodear versiones a mano ni duplicar la lógica de versionado.
 - Si necesitas helpers temporales de depuración: crearlos dentro del repo y borrarlos antes del commit.
+
+## 🧩 MODELOS — una sola copia por modelo
+
+- Cada modelo vive en **una carpeta** y con **un solo** `.ckpt`/`.onnx` canónico. El escaneo lista
+  **cada `.ckpt` como un modelo**, así que una copia con otro nombre (por ejemplo, el nombre original
+  del checkpoint) aparece duplicada en la UI.
+- Prohibido dejar dentro de la carpeta del modelo copias tipo `modelo_original.ckpt`, `*.orig`,
+  `*.bak` o `.yaml.orig`. Si hace falta conservar una copia, va fuera de `models/` y con un nombre que
+  no confunda al escaneo.
+- `model.manifest.json` es la fuente de verdad de `checkpoint` y `source_yaml`; el nombre del fichero
+  no manda.
 
 ## 📌 ESTRUCTURA DE TRABAJO — norma fija (acordada con Adri el 08-oct-2026)
 
@@ -96,7 +117,11 @@ En caso de duda entre X e Y, **preguntar a Adri**.
   - `NUMBA_CACHE_DIR` → `${ONDA_DATA_DIR}/.cache/numba`
   - `XDG_CACHE_HOME` → `${ONDA_DATA_DIR}/.cache/xdg`
 - **Regla de las flags de modelo**: `shifts`, `segment`, `batch`, `jobs` y `device` se gestionan **solo** en **Ajustes → Modelos**. Los presets no mandan flags; la petición de separación ya no puede sobreescribirlas. El rango declarado de cada slider siempre puede representar el valor guardado (por ejemplo, `shifts` de Demucs usa el rango real del manifiesto).
-- **VRAM real**: el guard de VRAM lee la memoria del dispositivo vía `nvidia-smi`. Si no puede leer la VRAM disponible, Onda **no lanza** el trabajo (estado `blocked_no_gpu`). El usuario puede forzar con `force_vram`, pero el bloqueo por defecto es seguro.
+- **VRAM real y mediciones**:
+  - El guard lee la memoria del dispositivo vía `nvidia-smi`. Si no puede leerla, Onda **no lanza** el trabajo (`blocked_no_gpu`). `force_vram` sigue siendo la válvula manual.
+  - La cola escanea la VRAM **una vez al inicio** y encadena los trabajos sin volver a medir entre ellos.
+  - `fits` usa la **medición exacta** de esta GPU (UUID) y estas flags. Si no existe, se usa una estimación y se indica. La wildcard histórica de otro modelo/GPU **no decide** `fits`.
+  - Un trabajo bloqueado por VRAM se reintenta hasta 3 veces antes de darse por fallido.
 - `onda-gui/` fue eliminado en v3.2.0: no existe ya como directorio ni como servicio.
 
 ## Cómo medimos
