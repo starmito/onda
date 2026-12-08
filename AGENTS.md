@@ -16,13 +16,13 @@ Reglas OBLIGATORIAS para cualquier agente que trabaje en este repositorio. Incum
 - **Comando único:** `./prueba.sh` desde la raíz del repo. Hace: construir la imagen `onda:prueba` del
   árbol de trabajo actual (**sin crear tags de git**) → recrear SOLO el contenedor del banco de pruebas →
   verificar su health. Opciones: `--build` (solo construir), `--health` (solo comprobar), `--logs`.
-- **Contenedor:** `onda-prueba`, puerto **3010**, con **GPU** (`runtime: nvidia`) y su backend CUDA propio.
+- **Contenedor:** `onda-prueba`, puerto **3001**, con **GPU** (`runtime: nvidia`) y su backend CUDA propio.
   La versión que reporta lleva el sufijo `-prueba` para no confundirla con producción.
 - **NUEVO PROHIBIDO:** crear tags de git para probar · contenedores temporales `onda-verif-*` ·
   `docker compose down` · editar a mano el compose del banco de pruebas.
 - **GPU SIEMPRE:** el banco de pruebas corre con GPU. Nunca `--device cpu` (el paso vocal en CPU tarda
   minutos u horas y puede agotar los 7,4 GB del host).
-- **Evidencia obligatoria** en el informe: el health del 3010 y el caso funcional concreto que probaste.
+- **Evidencia obligatoria** en el informe: el health del 3001 y el caso funcional concreto que probaste.
 
 ## ✅ SIEMPRE
 
@@ -59,7 +59,7 @@ saca edición nueva (versión) hasta que Adri lo diga**. Los cocineros (producci
 | Quién | Sí hace | No hace |
 |---|---|---|
 | **OpenCode** | trabajar en su rama `trabajo/<tema>`, commits convencionales, **subir su rama**, `./prueba.sh`, informe con evidencia real | no toca `main`, ni tags, ni `VERSION`, ni producción, ni `deploy.sh` |
-| **Manita** | preparar encargos, verificación independiente en el banco (:3010), contenedores por Arcane, **sincronizar GitHub** (`main` y tags) cuando Adri lo autoriza, vigilar que no haya desfase | no decide versiones ni publica |
+| **Manita** | preparar encargos, verificación independiente en el banco (:3001), contenedores por Arcane, **sincronizar GitHub** (`main` y tags) cuando Adri lo autoriza, vigilar que no haya desfase | no decide versiones ni publica |
 | **Adri** | decidir **qué se publica y cuándo** · autorizar el pase a producción | — |
 
 **Al publicar (semver):** arreglo → PATCH (v3.5.17 → v3.5.18) · mejora → MINOR (v3.5.17 → v3.6.0) · ruptura → MAJOR (v4.0.0).

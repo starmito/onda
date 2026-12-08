@@ -1,10 +1,10 @@
 #!/bin/bash
-# prueba.sh — Banco de PRUEBAS de Onda (contenedor `onda-prueba`, puerto 3010)
+# prueba.sh — Banco de PRUEBAS de Onda (contenedor `onda-prueba`, puerto 3001)
 #
 # Qué hace:
 #   1) Construye el árbol de trabajo actual como imagen `onda:prueba`  (SIN tags de git)
 #   2) Recrea SOLO el contenedor del banco de pruebas
-#   3) Espera al health del 3010 y lo verifica
+#   3) Espera al health del 3001 y lo verifica
 #
 # Qué NO hace (a propósito):
 #   · NUNCA toca producción (`onda`, puerto 3000) ni su imagen `onda:v3.5.17`
@@ -21,7 +21,7 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BANCO="/home/starmito/.docker/onda-prueba"     # proyecto de pruebas gestionado por Arcane
-PUERTO=3010
+PUERTO=3001
 IMAGEN="onda:prueba"
 ESPERA_MAX=180                                  # segundos de espera al health
 
