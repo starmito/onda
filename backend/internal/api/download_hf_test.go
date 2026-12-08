@@ -339,3 +339,55 @@ func TestDownloadHFEndpoint_RealKimVocal2(t *testing.T) {
 		t.Fatalf("model config JSON not found at %s: %v", jsonPath, err)
 	}
 }
+
+// TestDownloadStatus_NoDataRace reproduces the data race between the download
+// progress goroutine and the status handler. The handler must serialize a copy
+// of the shared DownloadStatus taken under downloadMu, not the shared pointer.
+func TestDownloadStatus_NoDataRace(t *testing.T) {
+	root := setTestRoot(t, "download-status-race-")
+	_ = root
+
+	s := &Server{mux: http.NewServeMux()}
+	s.mux.HandleFunc("GET /api/models/download/status", s.handleModelsDownloadStatus)
+
+	key := "test/repo"
+	job := &DownloadStatus{
+		ID:     nextDownloadID(),
+		Status: "downloading",
+		Repo:   key,
+		Total:  1000,
+	}
+	downloadMu.Lock()
+	downloadJobs[key] = job
+	downloadMu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		end := time.Now().Add(1 * time.Second)
+		for time.Now().Before(end) {
+			downloadMu.Lock()
+			job.Downloaded++
+			job.SpeedBytesPerSec = float64(job.Downloaded) / 2
+			if job.Total > 0 {
+				job.Percentage = float64(job.Downloaded*100) / float64(job.Total)
+				if job.Percentage > 100 {
+					job.Percentage = 100
+				}
+			}
+			downloadMu.Unlock()
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+
+	for i := 0; i < 200; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/api/models/download/status?repo="+key, nil)
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("unexpected status %d: %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	<-done
+}

@@ -17,6 +17,7 @@
     type LocalModel,
     type ModelUploadResponse,
   } from './api';
+  import { IconClose, IconInbox, IconUpload, IconCircleCheck, IconDownload, IconHeart, IconCircleX, IconTriangleAlert, IconBan, IconTrash } from './icons';
 
   // Cleanup polling intervals on component destroy
   $effect(() => {
@@ -69,6 +70,7 @@
     pollByUrl?: Set<string>; // which pollKeys are direct URLs
     intervalId?: ReturnType<typeof setInterval>;
     error?: string;
+    warning?: string;
   }
   let downloadProgress = $state<Record<string, DownloadProgressInfo>>({});
   let downloadErrors = $state<Map<string, string>>(new Map());
@@ -428,6 +430,7 @@
         let completedCount = 0;
 
         let cancelledCount = 0;
+        let bestWarning = '';
         for (const pk of pollKeys) {
           try {
             const st = await getDownloadStatus(pk, { byUrl: pollByUrl.has(pk) });
@@ -435,6 +438,9 @@
             if (st.status === 'done') completedCount++;
             if (st.status === 'cancelled') {
               cancelledCount++;
+            }
+            if (st.warning && !bestWarning) {
+              bestWarning = st.warning;
             }
             if (st.status === 'error') {
               bestStatus = 'error';
@@ -458,7 +464,7 @@
 
         downloadProgress = {
           ...downloadProgress,
-          [key]: { ...downloadProgress[key], percentage: bestPct, status: finalStatus, intervalId, error: bestError }
+          [key]: { ...downloadProgress[key], percentage: bestPct, status: finalStatus, intervalId, error: bestError, warning: bestWarning }
         };
 
         if (finalStatus === 'done' || finalStatus === 'error' || finalStatus === 'cancelled') {
@@ -594,10 +600,10 @@
 
     uploadingModel = false;
     if (successCount > 0) {
-      uploadMessage = `✅ ${successCount} modelo(s) subido(s)${failCount > 0 ? `, ${failCount} fallo(s)` : ''}`;
+      uploadMessage = `${successCount} modelo(s) subido(s)${failCount > 0 ? `, ${failCount} fallo(s)` : ''}`;
       uploadMessageType = 'success';
     } else {
-      uploadMessage = '❌ Fallo al subir modelos';
+      uploadMessage = 'Fallo al subir modelos';
       uploadMessageType = 'error';
     }
     setTimeout(() => (uploadMessage = ''), 4000);
@@ -615,12 +621,12 @@
     try {
       await deleteModel(model.name);
       localModels = localModels.filter((m) => m.name !== model.name);
-      deleteFeedback = `✅ "${model.name}" eliminado`;
+      deleteFeedback = `"${model.name}" eliminado`;
       deleteFeedbackType = 'success';
       // Refresh catalog so the model shows as not-downloaded again
       await refreshCatalog();
     } catch (err: any) {
-      deleteFeedback = `❌ Error: ${err.message}`;
+      deleteFeedback = `Error: ${err.message}`;
       deleteFeedbackType = 'error';
     }
     setTimeout(() => (deleteFeedback = ''), 3000);
@@ -629,8 +635,8 @@
 
 <div class="fullscreen">
   <div class="fullscreen-header">
-    <button class="btn-close" onclick={onclose}>✕</button>
-    <h2>📥 Gestor de Modelos</h2>
+    <button class="btn-close" onclick={onclose}>{@html IconClose}</button>
+    <h2>{@html IconInbox} Gestor de Modelos</h2>
     <div></div>
   </div>
 
@@ -642,21 +648,21 @@
         class:active={tab === 'download'}
         onclick={() => { tab = 'download'; }}
       >
-        📥 Descargar
+        {@html IconInbox} Descargar
       </button>
       <button
         class="tab-btn"
         class:active={tab === 'upload'}
         onclick={() => { tab = 'upload'; }}
       >
-        📤 Subir
+        {@html IconUpload} Subir
       </button>
       <button
         class="tab-btn"
         class:active={tab === 'installed'}
         onclick={() => { tab = 'installed'; }}
       >
-        ✅ Instalados
+        {@html IconCircleCheck} Instalados
       </button>
     </div>
 
@@ -716,8 +722,8 @@
                     {#if model.source === 'demucs'}
                       <span class="model-desc">{model.repo}</span>
                       <span class="model-size">
-                        {#if model.downloads}↓ {model.downloads.toLocaleString()}{/if}
-                        {#if model.likes} · ♥ {model.likes.toLocaleString()}{/if}
+                        {#if model.downloads}{@html IconDownload} {model.downloads.toLocaleString()}{/if}
+                        {#if model.likes} · {@html IconHeart} {model.likes.toLocaleString()}{/if}
                       </span>
                     {:else}
                       {#if model.description}
@@ -731,20 +737,23 @@
                       {model.source === 'uvr' ? 'UVR' : model.source === 'hf' ? 'HF' : 'Demucs'}
                     </span>
                     {#if model.downloaded}
-                      <span class="check-icon" title="Ya instalado">✅</span>
+                      <span class="check-icon" title="Ya instalado">{@html IconCircleCheck}</span>
                     {:else if model.source === 'demucs'}
                       <!-- Official Demucs catalog is read-only; downloads use the existing flow -->
                     {:else if downloadProgress[model.filename || model.name]}
                       {@const prog = downloadProgress[model.filename || model.name]}
                       {#if prog.status === 'error'}
-                        <span class="download-error" title={prog.error}>❌</span>
+                        <span class="download-error" title={prog.error}>{@html IconCircleX}</span>
                         {#if prog.error}
                           <span class="error-detail" title={prog.error}>{prog.error}</span>
                         {/if}
                       {:else if prog.status === 'done'}
-                        <span class="check-icon" title="Completado">✅</span>
+                        <span class="check-icon" title="Completado">{@html IconCircleCheck}</span>
+                        {#if prog.warning}
+                          <span class="download-warning" title={prog.warning}>{@html IconTriangleAlert}</span>
+                        {/if}
                       {:else if prog.status === 'cancelled'}
-                        <span class="download-cancelled" title="Descarga cancelada">🚫 Cancelada</span>
+                        <span class="download-cancelled" title="Descarga cancelada">{@html IconBan} Cancelada</span>
                       {:else}
                         <div class="progress-bar-wrap">
                           <div class="progress-bar">
@@ -755,7 +764,7 @@
                             class="btn-cancel"
                             onclick={() => cancelDownloadHandler(model)}
                             title="Cancelar descarga"
-                          >✕</button>
+                          >{@html IconClose}</button>
                         </div>
                       {/if}
                     {:else}
@@ -767,7 +776,7 @@
                         Descargar
                       </button>
                       {#if downloadErrors.has(model.filename || model.name)}
-                        <span class="download-error" title={downloadErrors.get(model.filename || model.name)}>❌</span>
+                        <span class="download-error" title={downloadErrors.get(model.filename || model.name)}>{@html IconCircleX}</span>
                       {/if}
                     {/if}
                   </div>
@@ -790,7 +799,7 @@
         role="button"
         tabindex="0"
       >
-        <span class="dropzone-icon">📤</span>
+        <span class="dropzone-icon">{@html IconUpload}</span>
         <span class="dropzone-text">
           {uploadingModel ? 'Subiendo...' : 'Arrastra archivos de modelo aquí o haz clic'}
         </span>
@@ -860,7 +869,7 @@
                 </span>
               </div>
               <button class="btn-delete" onclick={() => handleDeleteModel(model)} title="Eliminar modelo">
-                🗑️
+                {@html IconTrash}
               </button>
             </div>
           {/each}
@@ -1136,6 +1145,12 @@
     font-size: 0.7rem;
     color: #ffb74d;
     white-space: nowrap;
+  }
+
+  .download-warning {
+    font-size: 0.9rem;
+    cursor: help;
+    margin-left: 0.25rem;
   }
 
   .btn-cancel {

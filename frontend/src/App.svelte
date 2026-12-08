@@ -19,7 +19,7 @@
   import { deriveQueueFileStatus, resolveOutputGroupName, songNameForQueueFile } from './lib/queueState';
   import { decideCompletion, hasActiveJob } from './lib/queueCompletion';
   import { formatEta } from './lib/time';
-  import { IconOnda, IconStar, IconVoiceRemove, IconSeparate, IconInstruments, IconUser } from './lib/icons';
+  import { IconOnda, IconStar, IconVoiceRemove, IconSeparate, IconInstruments, IconUser, IconSquare, IconZap, IconTriangleAlert, IconClose } from './lib/icons';
   import { getDefaultChecked, applyDefaultChecked, withToggledCheck, withToggledAll } from './lib/queueDefaults';
   import type { QueueFile } from './lib/queueDefaults';
 
@@ -297,9 +297,9 @@
       const r = Math.min(255, Math.max(0, (num >> 16)));
       const g = Math.min(255, Math.max(0, ((num >> 8) & 0xff)));
       const b = Math.min(255, Math.max(0, (num & 0xff)));
-      const lightR = Math.min(255, r + 40);
-      const lightG = Math.min(255, g + 40);
-      const lightB = Math.min(255, b + 40);
+      const lightR = Math.min(255, r + 20);
+      const lightG = Math.min(255, g + 20);
+      const lightB = Math.min(255, b + 20);
       body.style.setProperty('--accent-light', `rgb(${lightR}, ${lightG}, ${lightB})`);
       body.style.setProperty('--accent-dark', `rgb(${Math.max(0, r - 30)}, ${Math.max(0, g - 30)}, ${Math.max(0, b - 30)})`);
       body.style.setProperty('--accent-glow', savedAccent + '4d');
@@ -746,7 +746,7 @@
       startQueuePolling();
     }
 
-    showToast('⏹ Proceso cancelado', 'success');
+    showToast('Proceso cancelado', 'success');
   }
 
   /** Fetch backend queue state and update the UI accordingly. */
@@ -971,7 +971,8 @@
     // If the file is already on the server (has a path), delete it physically
     if (qf.path) {
       try {
-        await deleteInput(qf.file.name);
+        const serverName = qf.path.split('/').pop() || qf.file.name;
+        await deleteInput(serverName);
         queueFiles = queueFiles.filter((q) => q.id !== id);
       } catch (err: any) {
         showToast('Error al borrar archivo: ' + (err.message || 'unknown'), 'error');
@@ -1032,19 +1033,19 @@
         <span class="version">{appVersion || healthVersion || ''}</span>
         {#if gpuType}
           <span class="gpu-label" class:cpu={gpuType === 'cpu'}>
-            {#if gpuType === 'cuda'}⚡ CUDA{:else}⚠️ CPU{/if}
+            {#if gpuType === 'cuda'}{@html IconZap} CUDA{:else}{@html IconTriangleAlert} CPU{/if}
           </span>
         {/if}
       </header>
 
       {#if showCpuWarning}
         <div class="cpu-warning" role="alert">
-          <div class="cpu-warning-icon">⚠️</div>
+          <div class="cpu-warning-icon">{@html IconTriangleAlert}</div>
           <div class="cpu-warning-body">
             <strong>Ejecutando en CPU — la separación será mucho más lenta</strong>
             <span>{cpuWarningText}</span>
           </div>
-          <button class="cpu-warning-close" onclick={() => cpuWarningDismissed = true} aria-label="Cerrar aviso">✕</button>
+          <button class="cpu-warning-close" onclick={() => cpuWarningDismissed = true} aria-label="Cerrar aviso">{@html IconClose}</button>
         </div>
       {/if}
 
@@ -1160,7 +1161,7 @@
           </button>
         {/if}
         <button class="btn-icon" title="Copiar error" onclick={() => copyToClipboard(errorBanner!.message)}>Copiar</button>
-        <button class="btn-icon" title="Cerrar" onclick={() => { errorBanner = null; errorLogDetail = null; }}>✕</button>
+        <button class="btn-icon" title="Cerrar" onclick={() => { errorBanner = null; errorLogDetail = null; }}>{@html IconClose}</button>
       </div>
     </div>
     {#if errorLogDetail}
@@ -1438,7 +1439,7 @@
   }
   .queue-progress-bar-fill {
     height: 100%;
-    background: linear-gradient(90deg, var(--accent), var(--accent-light));
+    background: linear-gradient(90deg, var(--accent) 0%, var(--accent-light) 70%, var(--accent-bg) 100%);
     border-radius: 3px;
     transition: width 0.3s ease;
   }
@@ -1529,7 +1530,7 @@
   }
   .progress-bar-fill {
     height: 100%;
-    background: linear-gradient(90deg, var(--accent), var(--accent-light));
+    background: linear-gradient(90deg, var(--accent) 0%, var(--accent-light) 70%, var(--accent-bg) 100%);
     border-radius: 4px;
     transition: width 0.3s ease;
   }

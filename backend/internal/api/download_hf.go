@@ -502,9 +502,10 @@ func (s *Server) handleModelsDownloadHF(w http.ResponseWriter, r *http.Request) 
 	// Reuse an in-flight download for the same pair.
 	downloadMu.RLock()
 	if existing, ok := downloadJobs[key]; ok && existing.Status == "downloading" {
+		snapshot := *existing
 		downloadMu.RUnlock()
 		w.WriteHeader(http.StatusAccepted)
-		json.NewEncoder(w).Encode(existing)
+		json.NewEncoder(w).Encode(snapshot)
 		return
 	}
 	downloadMu.RUnlock()
@@ -519,12 +520,13 @@ func (s *Server) handleModelsDownloadHF(w http.ResponseWriter, r *http.Request) 
 	}
 	downloadMu.Lock()
 	downloadJobs[key] = status
+	snapshot := *status
 	downloadMu.Unlock()
 
 	go runHFModelDownload(req)
 
 	w.WriteHeader(http.StatusAccepted)
-	json.NewEncoder(w).Encode(status)
+	json.NewEncoder(w).Encode(snapshot)
 }
 
 // fetchHFConfigWithAuth is like fetchHFConfig but injects the HuggingFace token

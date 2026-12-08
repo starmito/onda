@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -724,7 +725,26 @@ func (s *vramSampler) sample(ctx context.Context) sampleResult {
 // poison the model's default measurement. It is intended to be called in a
 // goroutine that starts right after the pipeline process starts and is
 // cancelled once the step finishes.
+//
+// The hook is stored in an atomic pointer so tests can disable sampling and
+// count only queue-level GPU scans without triggering the race detector.
+type recordMeasuredVRAMPeakFn func(ctx context.Context, modelName, device string, cfg VRAMConfig, successCh <-chan bool)
+
+var recordMeasuredVRAMPeakHook atomic.Pointer[recordMeasuredVRAMPeakFn]
+var recordMeasuredVRAMPeakDefault recordMeasuredVRAMPeakFn = recordMeasuredVRAMPeakImpl
+
+func init() {
+	recordMeasuredVRAMPeakHook.Store(&recordMeasuredVRAMPeakDefault)
+}
+
 func recordMeasuredVRAMPeak(ctx context.Context, modelName, device string, cfg VRAMConfig, successCh <-chan bool) {
+	fn := recordMeasuredVRAMPeakHook.Load()
+	if fn != nil {
+		(*fn)(ctx, modelName, device, cfg, successCh)
+	}
+}
+
+func recordMeasuredVRAMPeakImpl(ctx context.Context, modelName, device string, cfg VRAMConfig, successCh <-chan bool) {
 	sampler := newVRAMSampler()
 	res := sampler.sample(ctx)
 	if !res.OK || res.N < vramMinimumReliableSamples {
