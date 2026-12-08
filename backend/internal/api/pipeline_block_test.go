@@ -525,7 +525,7 @@ func TestHandleQueueStatus_BlockedNoGPU_RecentStaysBlocked(t *testing.T) {
 	}
 }
 
-func TestHandleQueueStatus_BlockedNoGPU_AutoExpiresAfterTwoMinutes(t *testing.T) {
+func TestHandleQueueStatus_BlockedNoGPU_AutoFailsAfterMaxRetries(t *testing.T) {
 	s := &Server{
 		mux:  http.NewServeMux(),
 		jobs: make(map[string]*JobState),
@@ -537,8 +537,9 @@ func TestHandleQueueStatus_BlockedNoGPU_AutoExpiresAfterTwoMinutes(t *testing.T)
 		Error:            "insufficient VRAM",
 		BlockedReason:    "insufficient_vram",
 		BlockedReasonMsg: "insufficient VRAM: test",
+		BlockedRetries:   maxBlockedRetries,
 		Index:            0,
-		StartedAt:        time.Now().Add(-121 * time.Second),
+		StartedAt:        time.Now().Add(-(blockedAutoFailSeconds + 1) * time.Second),
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/queue/status", nil)

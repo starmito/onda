@@ -233,6 +233,126 @@ echo "stem" > "$output/vocals.wav"
 	}
 }
 
+func TestExpireBlockedJobs_RetriesBlockedJob(t *testing.T) {
+	setupQueueTestRoot(t)
+	s := newQueueTestServer(t)
+
+	jobReq := JobRequest{Song: "blocked_song", Args: []string{"arg"}, Config: SeparateRequest{Input: "/app/input/blocked_song.wav"}}
+	s.jobs["blocked_song"] = &JobState{
+		Song:      "blocked_song",
+		Status:    "blocked_no_gpu",
+		StartedAt: time.Now().Add(-(blockedAutoFailSeconds + 5) * time.Second),
+		Request:   jobReq,
+	}
+
+	s.queueVramMu.Lock()
+	s.queueVramChecked = true
+	s.queueVramMaxRequired = 1234
+	s.queueVramMu.Unlock()
+
+	s.expireBlockedJobs()
+
+	s.jobsMu.RLock()
+	state := s.jobs["blocked_song"]
+	if state.Status != "waiting" {
+		t.Errorf("expected status waiting, got %q", state.Status)
+	}
+	if state.BlockedRetries != 1 {
+		t.Errorf("expected BlockedRetries=1, got %d", state.BlockedRetries)
+	}
+	if time.Since(state.StartedAt) > 5*time.Second {
+		t.Errorf("expected StartedAt to be recent, got %v", state.StartedAt)
+	}
+	s.jobsMu.RUnlock()
+
+	select {
+	case got := <-s.jobQueue:
+		if got.Song != "blocked_song" {
+			t.Errorf("expected queued request for blocked_song, got %q", got.Song)
+		}
+	default:
+		t.Error("expected request to be requeued")
+	}
+
+	s.queueVramMu.Lock()
+	checked := s.queueVramChecked
+	maxReq := s.queueVramMaxRequired
+	s.queueVramMu.Unlock()
+	if checked {
+		t.Error("expected queueVramChecked to be reset")
+	}
+	if maxReq != 0 {
+		t.Errorf("expected queueVramMaxRequired=0, got %d", maxReq)
+	}
+}
+
+func TestExpireBlockedJobs_SkipsWhenProcessing(t *testing.T) {
+	setupQueueTestRoot(t)
+	s := newQueueTestServer(t)
+
+	s.jobs["running_song"] = &JobState{
+		Song:      "running_song",
+		Status:    "processing",
+		StartedAt: time.Now(),
+	}
+	s.jobs["blocked_song"] = &JobState{
+		Song:      "blocked_song",
+		Status:    "blocked_no_gpu",
+		StartedAt: time.Now().Add(-(blockedAutoFailSeconds + 5) * time.Second),
+		Request:   JobRequest{Song: "blocked_song"},
+	}
+
+	s.expireBlockedJobs()
+
+	s.jobsMu.RLock()
+	state := s.jobs["blocked_song"]
+	if state.Status != "blocked_no_gpu" {
+		t.Errorf("expected status blocked_no_gpu when another job is processing, got %q", state.Status)
+	}
+	if state.BlockedRetries != 0 {
+		t.Errorf("expected BlockedRetries=0, got %d", state.BlockedRetries)
+	}
+	s.jobsMu.RUnlock()
+
+	select {
+	case <-s.jobQueue:
+		t.Error("did not expect a request to be requeued while another job is processing")
+	default:
+	}
+}
+
+func TestExpireBlockedJobs_FailsAfterMaxRetries(t *testing.T) {
+	setupQueueTestRoot(t)
+	s := newQueueTestServer(t)
+
+	s.jobs["blocked_song"] = &JobState{
+		Song:           "blocked_song",
+		Status:         "blocked_no_gpu",
+		BlockedReason:  "insufficient_vram",
+		BlockedRetries: maxBlockedRetries,
+		StartedAt:      time.Now().Add(-(blockedAutoFailSeconds + 5) * time.Second),
+		Request:        JobRequest{Song: "blocked_song"},
+	}
+
+	s.expireBlockedJobs()
+
+	s.jobsMu.RLock()
+	state := s.jobs["blocked_song"]
+	if state.Status != "error" {
+		t.Errorf("expected status error after max retries, got %q", state.Status)
+	}
+	if state.Error == "" {
+		t.Error("expected an error message after max retries")
+	}
+	s.jobsMu.RUnlock()
+
+	select {
+	case <-s.jobQueue:
+		t.Error("did not expect a request to be requeued after max retries")
+	default:
+	}
+}
+
 func TestHandleQueueClear_ResetsVRAMScan(t *testing.T) {
 	setupQueueTestRoot(t)
 	s := newQueueTestServer(t)

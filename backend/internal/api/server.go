@@ -119,6 +119,9 @@ type JobState struct {
 	BlockedReason    string      `json:"blocked_reason,omitempty"`
 	BlockedReasonMsg string      `json:"blocked_reason_msg,omitempty"`
 	StartedAt        time.Time   `json:"started_at,omitempty"`
+	// BlockedRetries counts how many times a blocked_no_gpu job has been
+	// requeued for retry. Not exposed in the API response.
+	BlockedRetries int `json:"-"`
 	// VRAMRequired is the peak VRAM requirement in MiB (including safety
 	// margin) computed when the job is enqueued. It lets the worker validate
 	// the whole queue with a single GPU scan without reconstructing the
@@ -854,24 +857,48 @@ func inputEntryModTime(entry InputEntry) time.Time {
 
 const blockedAutoFailSeconds = 120
 
+// maxBlockedRetries is the number of times a blocked_no_gpu job is requeued
+// for retry before it is finally marked as error.
+const maxBlockedRetries = 3
+
 // shouldAutoFailBlocked reports whether a blocked_no_gpu job has waited
 // longer than the allowed window and should be automatically failed.
 func shouldAutoFailBlocked(elapsedSec int) bool {
 	return elapsedSec > blockedAutoFailSeconds
 }
 
-// expireBlockedJobs transitions blocked_no_gpu jobs to error after the
-// auto-fail window has elapsed. It must be called with s.jobsMu unlocked;
-// it acquires the lock internally.
+// expireBlockedJobs requeues blocked_no_gpu jobs when their retry window has
+// elapsed. If another job is currently processing, blocked jobs are left alone
+// so they can be retried once the worker becomes free. Otherwise, each blocked
+// job is moved back to waiting and its original request is reinserted into the
+// queue, up to maxBlockedRetries times. After exhausting the retries the job
+// finally transitions to error.
+//
+// It must be called with s.jobsMu unlocked; it acquires the lock internally.
 func (s *Server) expireBlockedJobs() {
 	s.jobsMu.Lock()
 	defer s.jobsMu.Unlock()
+
+	// If any job is currently processing, wait: the worker will pick up the
+	// blocked jobs again once it finishes the current work.
+	for _, job := range s.jobs {
+		if job.Status == "processing" {
+			return
+		}
+	}
+
+	var toRetry []*JobState
 	for _, job := range s.jobs {
 		if job.Status != "blocked_no_gpu" || job.StartedAt.IsZero() {
 			continue
 		}
 		elapsed := int(time.Since(job.StartedAt).Seconds())
-		if shouldAutoFailBlocked(elapsed) {
+		if !shouldAutoFailBlocked(elapsed) {
+			continue
+		}
+		if job.BlockedRetries < maxBlockedRetries {
+			toRetry = append(toRetry, job)
+		} else {
 			job.Status = "error"
 			if job.BlockedReason == "insufficient_ram" {
 				job.Error = "Cancelado automáticamente: RAM insuficiente durante 2 min"
@@ -881,7 +908,29 @@ func (s *Server) expireBlockedJobs() {
 			job.BlockedReason = ""
 			job.BlockedReasonMsg = ""
 			job.Progress = 0
-			Log("backend", "warn", "Auto-failed blocked job: "+job.Song)
+			Log("backend", "warn", "Auto-failed blocked job after retries: "+job.Song)
+		}
+	}
+
+	if len(toRetry) == 0 {
+		return
+	}
+
+	// Reset the queue-wide VRAM scan so the retry re-reads the available GPU
+	// memory instead of relying on the previous snapshot.
+	s.resetQueueVRAMScan()
+
+	for _, job := range toRetry {
+		// Re-enqueue without blocking the polling path. If the channel is full
+		// leave the job blocked; it will be retried on the next poll.
+		select {
+		case s.jobQueue <- job.Request:
+			job.Status = "waiting"
+			job.BlockedRetries++
+			job.StartedAt = time.Now()
+			job.Progress = 0
+		default:
+			// Channel is full: revert so the next poll retries.
 		}
 	}
 }
