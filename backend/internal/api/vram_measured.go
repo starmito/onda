@@ -724,7 +724,12 @@ func (s *vramSampler) sample(ctx context.Context) sampleResult {
 // poison the model's default measurement. It is intended to be called in a
 // goroutine that starts right after the pipeline process starts and is
 // cancelled once the step finishes.
-func recordMeasuredVRAMPeak(ctx context.Context, modelName, device string, cfg VRAMConfig, successCh <-chan bool) {
+//
+// It is a variable so tests can disable sampling and count only queue-level
+// GPU scans.
+var recordMeasuredVRAMPeak = recordMeasuredVRAMPeakImpl
+
+func recordMeasuredVRAMPeakImpl(ctx context.Context, modelName, device string, cfg VRAMConfig, successCh <-chan bool) {
 	sampler := newVRAMSampler()
 	res := sampler.sample(ctx)
 	if !res.OK || res.N < vramMinimumReliableSamples {

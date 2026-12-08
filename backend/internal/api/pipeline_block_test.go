@@ -132,25 +132,28 @@ func TestCheckVramHeadroom(t *testing.T) {
 	}
 }
 
-func TestRunSinglePipeline_BlockedGPUUnreadable(t *testing.T) {
+func TestValidateJobVRAM_BlockedGPUUnreadable(t *testing.T) {
 	orig := gpuInfoProvider
 	defer func() { gpuInfoProvider = orig }()
 	gpuInfoProvider = func() GPUInfoResponse {
 		return GPUInfoResponse{OK: false, Error: "nvidia-smi failed: command not found"}
 	}
-	mockLowRAMProvider(t, 32000)
 
 	s := &Server{jobs: make(map[string]*JobState)}
-	state := &JobState{Song: "test", Status: "waiting"}
 	job := JobRequest{
 		Song: "test",
 		Config: SeparateRequest{
 			VocalModel: "BS_Roformer_Viperx",
 		},
 	}
+	s.jobs["test"] = &JobState{Song: "test", Status: "waiting", Request: job}
 
-	s.runSinglePipeline(job, state)
+	proceed, reason := s.validateJobVRAM(job)
+	if proceed {
+		t.Errorf("expected job to be blocked")
+	}
 
+	state := s.jobs["test"]
 	if state.Status != "blocked_no_gpu" {
 		t.Errorf("status = %q, want blocked_no_gpu", state.Status)
 	}
@@ -163,19 +166,19 @@ func TestRunSinglePipeline_BlockedGPUUnreadable(t *testing.T) {
 	if state.BlockedReasonMsg == "" {
 		t.Errorf("expected non-empty blocked_reason_msg")
 	}
+	if reason == "" {
+		t.Errorf("expected non-empty block reason returned by validateJobVRAM")
+	}
 }
 
-func TestRunMultiStepPipeline_BlockedGPUUnreadable(t *testing.T) {
+func TestValidateJobVRAM_MultiStepBlockedGPUUnreadable(t *testing.T) {
 	orig := gpuInfoProvider
 	defer func() { gpuInfoProvider = orig }()
 	gpuInfoProvider = func() GPUInfoResponse {
 		return GPUInfoResponse{OK: false, Error: "nvidia-smi failed: command not found"}
 	}
-	mockLowRAMProvider(t, 32000)
 
 	s := &Server{jobs: make(map[string]*JobState)}
-	state := &JobState{Song: "test", Status: "waiting"}
-	s.jobs["test"] = state
 	steps := []cli.PipelineStep{
 		{ID: "vocal", Type: "vocal", Model: "BS_Roformer_Viperx", Enabled: true},
 	}
@@ -184,9 +187,14 @@ func TestRunMultiStepPipeline_BlockedGPUUnreadable(t *testing.T) {
 		Config: SeparateRequest{Input: "/app/input/test.wav"},
 		Steps:  steps,
 	}
+	s.jobs["test"] = &JobState{Song: "test", Status: "waiting", Request: job}
 
-	s.runMultiStepPipeline(job, steps, state)
+	proceed, _ := s.validateJobVRAM(job)
+	if proceed {
+		t.Errorf("expected job to be blocked")
+	}
 
+	state := s.jobs["test"]
 	if state.Status != "blocked_no_gpu" {
 		t.Errorf("status = %q, want blocked_no_gpu", state.Status)
 	}
@@ -195,25 +203,28 @@ func TestRunMultiStepPipeline_BlockedGPUUnreadable(t *testing.T) {
 	}
 }
 
-func TestRunSinglePipeline_BlockedNoGPU(t *testing.T) {
+func TestValidateJobVRAM_BlockedNoGPU(t *testing.T) {
 	orig := gpuInfoProvider
 	defer func() { gpuInfoProvider = orig }()
 	gpuInfoProvider = func() GPUInfoResponse {
 		return GPUInfoResponse{OK: true, VRAMFreeMB: 500}
 	}
-	mockLowRAMProvider(t, 32000)
 
 	s := &Server{jobs: make(map[string]*JobState)}
-	state := &JobState{Song: "test", Status: "waiting"}
 	job := JobRequest{
 		Song: "test",
 		Config: SeparateRequest{
 			VocalModel: "BS_Roformer_Viperx",
 		},
 	}
+	s.jobs["test"] = &JobState{Song: "test", Status: "waiting", Request: job}
 
-	s.runSinglePipeline(job, state)
+	proceed, reason := s.validateJobVRAM(job)
+	if proceed {
+		t.Errorf("expected job to be blocked")
+	}
 
+	state := s.jobs["test"]
 	if state.Status != "blocked_no_gpu" {
 		t.Errorf("status = %q, want blocked_no_gpu", state.Status)
 	}
@@ -229,18 +240,19 @@ func TestRunSinglePipeline_BlockedNoGPU(t *testing.T) {
 	if state.Progress != 0 {
 		t.Errorf("progress = %d, want 0", state.Progress)
 	}
+	if reason == "" {
+		t.Errorf("expected non-empty block reason returned by validateJobVRAM")
+	}
 }
 
-func TestRunSinglePipeline_BlockedNoGPU_PresetFallback(t *testing.T) {
+func TestValidateJobVRAM_BlockedNoGPU_PresetFallback(t *testing.T) {
 	orig := gpuInfoProvider
 	defer func() { gpuInfoProvider = orig }()
 	gpuInfoProvider = func() GPUInfoResponse {
 		return GPUInfoResponse{OK: true, VRAMFreeMB: 500}
 	}
-	mockLowRAMProvider(t, 32000)
 
 	s := &Server{jobs: make(map[string]*JobState)}
-	state := &JobState{Song: "test", Status: "waiting"}
 	job := JobRequest{
 		Song: "test",
 		Config: SeparateRequest{
@@ -248,9 +260,14 @@ func TestRunSinglePipeline_BlockedNoGPU_PresetFallback(t *testing.T) {
 			Input:  "/app/input/test.wav",
 		},
 	}
+	s.jobs["test"] = &JobState{Song: "test", Status: "waiting", Request: job}
 
-	s.runSinglePipeline(job, state)
+	proceed, _ := s.validateJobVRAM(job)
+	if proceed {
+		t.Errorf("expected job to be blocked")
+	}
 
+	state := s.jobs["test"]
 	if state.Status != "blocked_no_gpu" {
 		t.Errorf("status = %q, want blocked_no_gpu", state.Status)
 	}
@@ -259,57 +276,37 @@ func TestRunSinglePipeline_BlockedNoGPU_PresetFallback(t *testing.T) {
 	}
 }
 
-func TestRunSinglePipeline_ForceVRAM(t *testing.T) {
+func TestValidateJobVRAM_ForceVRAM(t *testing.T) {
 	orig := gpuInfoProvider
 	defer func() { gpuInfoProvider = orig }()
 	gpuInfoProvider = func() GPUInfoResponse {
 		return GPUInfoResponse{OK: true, VRAMFreeMB: 500}
 	}
 
-	// Create a fake pipeline script in the package directory so it can be
-	// referenced as the first argument without touching /tmp.
-	scriptPath := filepath.Join("testdata", "fake_pipeline_force_vram.sh")
-	if err := os.MkdirAll("testdata", 0o755); err != nil {
-		t.Fatalf("failed to create testdata: %v", err)
-	}
-	if err := os.WriteFile(scriptPath, []byte("#!/bin/bash\necho ok\n"), 0o755); err != nil {
-		t.Fatalf("failed to write fake script: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = os.Remove(scriptPath)
-		_ = os.Remove("testdata")
-	})
-
 	s := &Server{jobs: make(map[string]*JobState)}
-	state := &JobState{Song: "test", Status: "waiting"}
 	job := JobRequest{
 		Song: "test",
-		Args: []string{scriptPath},
 		Config: SeparateRequest{
 			VocalModel: "BS_Roformer_Viperx",
 			ForceVRAM:  true,
-			ForceRAM:   true,
 		},
 	}
+	s.jobs["test"] = &JobState{Song: "test", Status: "waiting", Request: job}
 
-	s.runSinglePipeline(job, state)
-
-	if state.Status == "blocked_no_gpu" {
-		t.Errorf("ForceVRAM=true should not block the job")
+	proceed, _ := s.validateJobVRAM(job)
+	if !proceed {
+		t.Errorf("ForceVRAM=true should skip the VRAM guard")
 	}
 }
 
-func TestRunMultiStepPipeline_BlockedNoGPU(t *testing.T) {
+func TestValidateJobVRAM_MultiStepBlockedNoGPU(t *testing.T) {
 	orig := gpuInfoProvider
 	defer func() { gpuInfoProvider = orig }()
 	gpuInfoProvider = func() GPUInfoResponse {
 		return GPUInfoResponse{OK: true, VRAMFreeMB: 500}
 	}
-	mockLowRAMProvider(t, 32000)
 
 	s := &Server{jobs: make(map[string]*JobState)}
-	state := &JobState{Song: "test", Status: "waiting"}
-	s.jobs["test"] = state
 	steps := []cli.PipelineStep{
 		{ID: "vocal", Type: "vocal", Model: "BS_Roformer_Viperx", Enabled: true},
 	}
@@ -318,9 +315,14 @@ func TestRunMultiStepPipeline_BlockedNoGPU(t *testing.T) {
 		Config: SeparateRequest{Input: "/app/input/test.wav"},
 		Steps:  steps,
 	}
+	s.jobs["test"] = &JobState{Song: "test", Status: "waiting", Request: job}
 
-	s.runMultiStepPipeline(job, steps, state)
+	proceed, _ := s.validateJobVRAM(job)
+	if proceed {
+		t.Errorf("expected job to be blocked")
+	}
 
+	state := s.jobs["test"]
 	if state.Status != "blocked_no_gpu" {
 		t.Errorf("status = %q, want blocked_no_gpu", state.Status)
 	}

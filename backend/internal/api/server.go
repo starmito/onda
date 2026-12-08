@@ -119,6 +119,14 @@ type JobState struct {
 	BlockedReason    string      `json:"blocked_reason,omitempty"`
 	BlockedReasonMsg string      `json:"blocked_reason_msg,omitempty"`
 	StartedAt        time.Time   `json:"started_at,omitempty"`
+	// VRAMRequired is the peak VRAM requirement in MiB (including safety
+	// margin) computed when the job is enqueued. It lets the worker validate
+	// the whole queue with a single GPU scan without reconstructing the
+	// request from the UI state.
+	VRAMRequired int `json:"-"`
+	// Request is the original queued request. It is kept private so the
+	// worker can re-run the exact VRAM check during the initial queue scan.
+	Request JobRequest `json:"-"`
 	// Steps records the pipeline steps so the server can tell final result
 	// stems apart from intermediate ones when deciding whether a done job
 	// should be kept or dropped. Not exposed in the API response.
@@ -138,6 +146,12 @@ type Server struct {
 	currentCancel context.CancelFunc
 	currentCmd    *exec.Cmd
 	currentPID    int
+	// Queue-wide VRAM validation: one scan at the start of the queue, then
+	// pure chaining without re-measuring. New jobs that need more than the
+	// already-validated maximum trigger a single additional check.
+	queueVramMu          sync.Mutex
+	queueVramChecked     bool
+	queueVramMaxRequired int
 }
 
 // killProcess sends SIGTERM to a single process. It is a variable so tests can
@@ -1292,12 +1306,141 @@ func capitalizeStep(step string) string {
 }
 
 // worker processes jobs sequentially from the queue.
+// markJobBlockedNoGPU updates a job state to blocked_no_gpu with the given
+// reason. It returns the reason so callers can log it consistently.
+func markJobBlockedNoGPU(state *JobState, reason string) string {
+	state.Status = "blocked_no_gpu"
+	state.Error = reason
+	state.BlockedReason = "insufficient_vram"
+	if strings.Contains(reason, "driver") || strings.Contains(reason, "nvidia-smi") || strings.Contains(reason, "no se puede leer") {
+		state.BlockedReason = "gpu_unreadable"
+	}
+	state.BlockedReasonMsg = reason
+	state.Progress = 0
+	return reason
+}
+
+// validateJobVRAM decides whether a job may run under the queue-wide VRAM
+// contract. The first job of the queue triggers a single GPU scan that
+// validates every waiting job at once. Subsequent jobs run without measuring
+// unless their requirement exceeds the maximum already validated. The job
+// state is updated directly when it is blocked.
+func (s *Server) validateJobVRAM(job JobRequest) (proceed bool, blockedReason string) {
+	if job.Config.ForceVRAM {
+		return true, ""
+	}
+
+	required := jobVRAMRequirement(job)
+
+	s.queueVramMu.Lock()
+	if s.queueVramChecked && required <= s.queueVramMaxRequired {
+		s.queueVramMu.Unlock()
+		return true, ""
+	}
+	s.queueVramMu.Unlock()
+
+	// We need a fresh GPU reading. This is the only call for the whole queue
+	// when queueVramChecked is false, or the single additional call for a
+	// more demanding new job.
+	gpu := gpuInfoProvider()
+
+	s.queueVramMu.Lock()
+	defer s.queueVramMu.Unlock()
+
+	if !gpu.OK {
+		reason := "no se puede leer la VRAM del dispositivo; revisa el driver / nvidia-smi"
+		if gpu.Error != "" {
+			reason = gpu.Error
+		}
+		s.jobsMu.Lock()
+		if state, ok := s.jobs[job.Song]; ok {
+			markJobBlockedNoGPU(state, reason)
+		}
+		s.jobsMu.Unlock()
+		return false, reason
+	}
+
+	if !s.queueVramChecked {
+		// Initial scan: validate all waiting jobs with this single reading.
+		// Jobs that do not fit are marked blocked_no_gpu; the rest update the
+		// queue-wide maximum so the worker can chain them without measuring.
+		s.jobsMu.Lock()
+		maxReq := 0
+		for _, state := range s.jobs {
+			if state.Status != "waiting" {
+				continue
+			}
+			blocked, reason, req := checkJobVRAM(state.Request, gpu)
+			if blocked {
+				markJobBlockedNoGPU(state, reason)
+				continue
+			}
+			if req > maxReq {
+				maxReq = req
+			}
+		}
+		s.queueVramChecked = true
+		// The current job is included in the scan above because it is still
+		// marked as waiting; use the same precise check for its result.
+		currentBlocked, currentReason, currentReq := checkJobVRAM(job, gpu)
+		if currentBlocked {
+			if state, ok := s.jobs[job.Song]; ok {
+				markJobBlockedNoGPU(state, currentReason)
+			}
+			s.queueVramMaxRequired = maxReq
+			s.jobsMu.Unlock()
+			return false, currentReason
+		}
+		if currentReq > maxReq {
+			maxReq = currentReq
+		}
+		s.queueVramMaxRequired = maxReq
+		s.jobsMu.Unlock()
+		return true, ""
+	}
+
+	// The queue was already scanned but this job needs more than the
+	// previously validated maximum. Check only this job once.
+	blocked, reason, req := checkJobVRAM(job, gpu)
+	if blocked {
+		s.jobsMu.Lock()
+		if state, ok := s.jobs[job.Song]; ok {
+			markJobBlockedNoGPU(state, reason)
+		}
+		s.jobsMu.Unlock()
+		return false, reason
+	}
+	if req > s.queueVramMaxRequired {
+		s.queueVramMaxRequired = req
+	}
+	return true, ""
+}
+
 func (s *Server) worker() {
 	for job := range s.jobQueue {
 		s.jobsMu.Lock()
 		state, ok := s.jobs[job.Song]
 		if !ok {
 			// Job was cleared/cancelled — skip this channel item entirely
+			s.jobsMu.Unlock()
+			continue
+		}
+		s.jobsMu.Unlock()
+
+		// VRAM validation: one scan at the start of the queue, then pure
+		// chaining. ForceVRAM skips the guard entirely. validateJobVRAM updates
+		// the job state directly when it blocks.
+		if !job.Config.ForceVRAM {
+			proceed, reason := s.validateJobVRAM(job)
+			if !proceed {
+				Log("pipeline", "warn", fmt.Sprintf("Job blocked for %s: %s", job.Song, reason))
+				continue
+			}
+		}
+
+		s.jobsMu.Lock()
+		state, ok = s.jobs[job.Song]
+		if !ok {
 			s.jobsMu.Unlock()
 			continue
 		}
@@ -1365,6 +1508,45 @@ func audioDurationSeconds(inputPath string) int {
 	return sec
 }
 
+// oomRetryDelay is the short wait between an OOM-detected launch failure and
+// the single retry allowed before giving up.
+const oomRetryDelay = 500 * time.Millisecond
+
+// oomSignalPhrases are matched (case-insensitively) against a failed launch
+// output to detect a CUDA out-of-memory condition even when the process
+// started but was killed immediately.
+var oomSignalPhrases = []string{
+	"cuda out of memory",
+	"out of memory",
+	"oom",
+	"cudamalloc",
+	"cannot allocate memory",
+}
+
+// isOOMError reports whether an error or its output indicates that the launch
+// failed because the GPU ran out of memory.
+func isOOMError(err error, output string) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.ENOMEM) {
+		return true
+	}
+	lowerOut := strings.ToLower(output)
+	for _, phrase := range oomSignalPhrases {
+		if strings.Contains(lowerOut, phrase) {
+			return true
+		}
+	}
+	lowerErr := strings.ToLower(err.Error())
+	for _, phrase := range oomSignalPhrases {
+		if strings.Contains(lowerErr, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
 // vramConfigForStep builds a VRAMConfig for a multi-step pipeline step.
 func vramConfigForStep(step cli.PipelineStep, inputPath string) VRAMConfig {
 	step.Model = resolveModelAlias(step.Model)
@@ -1428,6 +1610,109 @@ func stepTypeForSinglePipeline(job JobRequest) string {
 		return "demucs"
 	}
 	return "vocal"
+}
+
+// jobVRAMRequirement returns the peak VRAM requirement in MiB for a job,
+// accounting for all enabled steps. Because steps run sequentially, the peak
+// is the maximum requirement across steps, not the sum.
+func jobVRAMRequirement(job JobRequest) int {
+	device := deviceFromArgs(job.Args)
+	if len(job.Steps) > 1 {
+		maxReq := 0
+		for _, step := range job.Steps {
+			if !step.Enabled {
+				continue
+			}
+			modelName := stepModelName(step)
+			vramCfg := vramConfigForStep(step, job.Config.Input)
+			_, required, _, _ := checkVramHeadroom(0, 0, modelName, deriveRealStepType(step), device, vramCfg, step.Model)
+			if required > maxReq {
+				maxReq = required
+			}
+		}
+		return maxReq
+	}
+
+	// Single-step (or legacy) path.
+	stepType := stepTypeForSinglePipeline(job)
+	if len(job.Steps) == 1 {
+		stepType = deriveRealStepType(job.Steps[0])
+	}
+	modelName := job.Config.VocalModel
+	if modelName == "" {
+		modelName = job.Config.StemModel
+	}
+	if modelName == "" {
+		modelName = job.Config.DemucsModel
+	}
+	if modelName == "" && len(job.Steps) == 1 {
+		modelName = stepModelName(job.Steps[0])
+	}
+	if modelName == "" && job.Config.Preset != "" {
+		modelName = job.Config.Preset
+	}
+	if modelName == "" {
+		modelName = "unknown"
+	}
+	vramCfg := vramConfigForModel(modelName, stepType, job.Config.Input)
+	_, required, _, _ := checkVramHeadroom(0, 0, modelName, stepType, device, vramCfg, modelName)
+	return required
+}
+
+// checkJobVRAM checks a single job against the provided GPU reading. It returns
+// blocked, the human-readable reason and the peak requirement in MiB.
+func checkJobVRAM(job JobRequest, gpu GPUInfoResponse) (bool, string, int) {
+	if !gpu.OK {
+		reason := "no se puede leer la VRAM del dispositivo; revisa el driver / nvidia-smi"
+		if gpu.Error != "" {
+			reason = gpu.Error
+		}
+		return true, reason, 0
+	}
+
+	device := deviceFromArgs(job.Args)
+	if len(job.Steps) > 1 {
+		maxReq := 0
+		for _, step := range job.Steps {
+			if !step.Enabled {
+				continue
+			}
+			modelName := stepModelName(step)
+			vramCfg := vramConfigForStep(step, job.Config.Input)
+			ok, required, reason, _ := checkVramHeadroom(gpu.VRAMFreeMB, gpu.VRAMTotalMB, modelName, deriveRealStepType(step), device, vramCfg, step.Model)
+			if required > maxReq {
+				maxReq = required
+			}
+			if !ok {
+				return true, reason, maxReq
+			}
+		}
+		return false, "", maxReq
+	}
+
+	stepType := stepTypeForSinglePipeline(job)
+	if len(job.Steps) == 1 {
+		stepType = deriveRealStepType(job.Steps[0])
+	}
+	modelName := job.Config.VocalModel
+	if modelName == "" {
+		modelName = job.Config.StemModel
+	}
+	if modelName == "" {
+		modelName = job.Config.DemucsModel
+	}
+	if modelName == "" && len(job.Steps) == 1 {
+		modelName = stepModelName(job.Steps[0])
+	}
+	if modelName == "" && job.Config.Preset != "" {
+		modelName = job.Config.Preset
+	}
+	if modelName == "" {
+		modelName = "unknown"
+	}
+	vramCfg := vramConfigForModel(modelName, stepType, job.Config.Input)
+	ok, required, reason, _ := checkVramHeadroom(gpu.VRAMFreeMB, gpu.VRAMTotalMB, modelName, stepType, device, vramCfg, modelName)
+	return !ok, reason, required
 }
 
 // compactFlags returns a concise, single-space-separated representation of the
@@ -1588,7 +1873,6 @@ func runPipelineWithVRAMSampler(ctx context.Context, cmd *exec.Cmd, startErr err
 
 // runSinglePipeline executes a single pipeline.sh invocation.
 func (s *Server) runSinglePipeline(job JobRequest, state *JobState) {
-	// VRAM headroom check before launching.
 	stepType := stepTypeForSinglePipeline(job)
 	if len(job.Steps) == 1 {
 		stepType = deriveRealStepType(job.Steps[0])
@@ -1625,38 +1909,8 @@ func (s *Server) runSinglePipeline(job JobRequest, state *JobState) {
 	songDir := filepath.Join(mustSub("output"), job.Song)
 	_ = cleanupOldFailedDirs(songDir, maxFailedDiagnosticsDirs, "")
 
-	// Resource headroom checks before launching.
-	if !job.Config.ForceVRAM {
-		gpu := gpuInfoProvider()
-		if !gpu.OK {
-			reason := "no se puede leer la VRAM del dispositivo; revisa el driver / nvidia-smi"
-			if gpu.Error != "" {
-				reason = gpu.Error
-			}
-			s.jobsMu.Lock()
-			state.Status = "blocked_no_gpu"
-			state.Error = reason
-			state.BlockedReason = "gpu_unreadable"
-			state.BlockedReasonMsg = reason
-			state.Progress = 0
-			s.jobsMu.Unlock()
-			Log("pipeline", "warn", fmt.Sprintf("Job blocked for %s: %s", job.Song, reason))
-			return
-		}
-		if ok, _, reason, warning := checkVramHeadroom(gpu.VRAMFreeMB, gpu.VRAMTotalMB, modelName, stepType, device, vramCfg, modelName); !ok {
-			s.jobsMu.Lock()
-			state.Status = "blocked_no_gpu"
-			state.Error = reason
-			state.BlockedReason = "insufficient_vram"
-			state.BlockedReasonMsg = reason
-			state.Progress = 0
-			s.jobsMu.Unlock()
-			Log("pipeline", "warn", fmt.Sprintf("Job blocked for %s: %s", job.Song, reason))
-			return
-		} else if warning != "" {
-			Log("pipeline", "warn", fmt.Sprintf("Job %s: %s", job.Song, warning))
-		}
-	}
+	// RAM headroom is informational only; the VRAM guard is handled once for
+	// the whole queue by the worker before chaining jobs.
 	if !job.Config.ForceRAM {
 		if _, availableMB, ok := hostMemoryProvider(); ok {
 			if ok, _, reason := checkRamHeadroom(availableMB, modelName, stepType); !ok {
@@ -1665,18 +1919,6 @@ func (s *Server) runSinglePipeline(job JobRequest, state *JobState) {
 		}
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	script := resolvePipelineScript()
-	pipelineArgs := job.Args
-	// Tests may pass an explicit fake script as the first argument.
-	if len(job.Args) > 0 && strings.HasSuffix(job.Args[0], ".sh") {
-		if info, err := os.Stat(job.Args[0]); err == nil && !info.IsDir() {
-			script = job.Args[0]
-			pipelineArgs = job.Args[1:]
-		}
-	}
-	args := append([]string{script}, pipelineArgs...)
-
 	if state.TotalSteps < 1 {
 		state.TotalSteps = 1
 	}
@@ -1684,40 +1926,66 @@ func (s *Server) runSinglePipeline(job JobRequest, state *JobState) {
 	state.StepName = stepName
 	state.Device = device
 	state.CurrentModel = modelName
-	state.CurrentFlags = compactFlags(pipelineArgs)
-	Log("pipeline", "info", fmt.Sprintf("Step %d/%d start: step=%s model=%s flags=\"%s\"", state.CurrentStep, state.TotalSteps, state.StepName, state.CurrentModel, state.CurrentFlags))
 
-	cmd := exec.CommandContext(ctx, "bash", args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Env = buildPipelineEnv(job.Env)
+	var err error
+	var output []byte
+	for attempt := 0; attempt < 2; attempt++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		script := resolvePipelineScript()
+		pipelineArgs := job.Args
+		// Tests may pass an explicit fake script as the first argument.
+		if len(job.Args) > 0 && strings.HasSuffix(job.Args[0], ".sh") {
+			if info, infoErr := os.Stat(job.Args[0]); infoErr == nil && !info.IsDir() {
+				script = job.Args[0]
+				pipelineArgs = job.Args[1:]
+			}
+		}
+		args := append([]string{script}, pipelineArgs...)
+		state.CurrentFlags = compactFlags(pipelineArgs)
+		Log("pipeline", "info", fmt.Sprintf("Step %d/%d start: step=%s model=%s flags=\"%s\"", state.CurrentStep, state.TotalSteps, stepName, state.CurrentModel, state.CurrentFlags))
 
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
+		cmd := exec.CommandContext(ctx, "bash", args...)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Env = buildPipelineEnv(job.Env)
 
-	s.jobsMu.Lock()
-	s.currentCancel = cancel
-	s.currentCmd = cmd
-	var startErr error
-	if sErr := cmd.Start(); sErr != nil {
-		startErr = sErr
-	} else {
-		s.currentPID = cmd.Process.Pid
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &out
+
+		s.jobsMu.Lock()
+		s.currentCancel = cancel
+		s.currentCmd = cmd
+		var startErr error
+		if sErr := cmd.Start(); sErr != nil {
+			startErr = sErr
+		} else {
+			s.currentPID = cmd.Process.Pid
+		}
+		s.jobsMu.Unlock()
+
+		err = runPipelineWithVRAMSampler(ctx, cmd, startErr, modelName, device, vramCfg)
+
+		s.jobsMu.Lock()
+		s.currentCancel = nil
+		s.currentCmd = nil
+		s.currentPID = 0
+		s.jobsMu.Unlock()
+		cancel()
+
+		output = out.Bytes()
+		// Log all pipeline output to ring buffer with distinct timestamps
+		logPipelineOutput(string(output))
+
+		if err == nil {
+			break
+		}
+		if attempt == 0 && isOOMError(err, string(output)) {
+			Log("pipeline", "warn", fmt.Sprintf("Launch failed with OOM for %s, retrying once", job.Song))
+			time.Sleep(oomRetryDelay)
+			continue
+		}
+		break
 	}
-	s.jobsMu.Unlock()
-
-	err := runPipelineWithVRAMSampler(ctx, cmd, startErr, modelName, device, vramCfg)
-
-	s.jobsMu.Lock()
-	s.currentCancel = nil
-	s.currentCmd = nil
-	s.currentPID = 0
-	s.jobsMu.Unlock()
-	cancel()
-
-	output := out.Bytes()
-	// Log all pipeline output to ring buffer with distinct timestamps
-	logPipelineOutput(string(output))
 
 	duration := time.Since(state.StartedAt)
 	exitCode, signalName, _ := extractExitInfo(err)
@@ -1789,43 +2057,10 @@ func (s *Server) runMultiStepPipeline(job JobRequest, steps []cli.PipelineStep, 
 		}
 
 		// Resource headroom checks before launching this step.
+		// VRAM is validated once for the whole queue by the worker; only RAM
+		// is checked here as an informational guard.
 		modelName := stepModelName(step)
 		vramCfg := vramConfigForStep(step, job.Config.Input)
-		if !job.Config.ForceVRAM {
-			gpu := gpuInfoProvider()
-			if !gpu.OK {
-				reason := "no se puede leer la VRAM del dispositivo; revisa el driver / nvidia-smi"
-				if gpu.Error != "" {
-					reason = gpu.Error
-				}
-				s.jobsMu.Lock()
-				if state, ok := s.jobs[job.Song]; ok {
-					state.Status = "blocked_no_gpu"
-					state.Error = reason
-					state.BlockedReason = "gpu_unreadable"
-					state.BlockedReasonMsg = reason
-					state.Progress = 0
-				}
-				s.jobsMu.Unlock()
-				Log("pipeline", "warn", fmt.Sprintf("Job blocked for %s at step %d: %s", job.Song, i+1, reason))
-				return
-			}
-			if ok, _, reason, warning := checkVramHeadroom(gpu.VRAMFreeMB, gpu.VRAMTotalMB, modelName, deriveRealStepType(step), device, vramCfg, step.Model); !ok {
-				s.jobsMu.Lock()
-				if state, ok := s.jobs[job.Song]; ok {
-					state.Status = "blocked_no_gpu"
-					state.Error = reason
-					state.BlockedReason = "insufficient_vram"
-					state.BlockedReasonMsg = reason
-					state.Progress = 0
-				}
-				s.jobsMu.Unlock()
-				Log("pipeline", "warn", fmt.Sprintf("Job blocked for %s at step %d: %s", job.Song, i+1, reason))
-				return
-			} else if warning != "" {
-				Log("pipeline", "warn", fmt.Sprintf("Job %s at step %d: %s", job.Song, i+1, warning))
-			}
-		}
 		if !job.Config.ForceRAM {
 			if _, availableMB, ok := hostMemoryProvider(); ok {
 				if ok, _, reason := checkRamHeadroom(availableMB, modelName, deriveRealStepType(step)); !ok {
@@ -1863,63 +2098,77 @@ func (s *Server) runMultiStepPipeline(job JobRequest, steps []cli.PipelineStep, 
 		state.StepName = stepDisplayName(step)
 		state.Device = device
 		state.CurrentModel = modelName
-		state.CurrentFlags = compactFlags(stepArgs)
-		Log("pipeline", "info", fmt.Sprintf("Step %d/%d start: step=%s model=%s flags=\"%s\"", state.CurrentStep, state.TotalSteps, state.StepName, state.CurrentModel, state.CurrentFlags))
 
-		// Execute this step (pipeline.sh is the container entrypoint, not data).
-		ctx, cancel := context.WithCancel(context.Background())
-		script := resolvePipelineScript()
-		// Tests may pass an explicit fake script as the first argument.
-		if len(job.Args) > 0 && strings.HasSuffix(job.Args[0], ".sh") {
-			if info, err := os.Stat(job.Args[0]); err == nil && !info.IsDir() {
-				script = job.Args[0]
+		var execErr error
+		var output []byte
+		for attempt := 0; attempt < 2; attempt++ {
+			ctx, cancel := context.WithCancel(context.Background())
+			script := resolvePipelineScript()
+			// Tests may pass an explicit fake script as the first argument.
+			if len(job.Args) > 0 && strings.HasSuffix(job.Args[0], ".sh") {
+				if info, infoErr := os.Stat(job.Args[0]); infoErr == nil && !info.IsDir() {
+					script = job.Args[0]
+				}
 			}
+			pipelineArgs := append([]string{script}, stepArgs...)
+			state.CurrentFlags = compactFlags(stepArgs)
+			Log("pipeline", "info", fmt.Sprintf("Step %d/%d start: step=%s model=%s flags=\"%s\"", state.CurrentStep, state.TotalSteps, state.StepName, state.CurrentModel, state.CurrentFlags))
+
+			cmd := exec.CommandContext(ctx, "bash", pipelineArgs...)
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			cmd.Env = buildPipelineEnv(append(stepEnv,
+				fmt.Sprintf("ONDA_STEP_IDS=%s", strings.Join(stepIDs, ",")),
+				fmt.Sprintf("ONDA_STEP_NAMES=%s", strings.Join(stepNames, ",")),
+				fmt.Sprintf("ONDA_CURRENT_STEP_INDEX=%d", i),
+				fmt.Sprintf("ONDA_TOTAL_STEPS=%d", len(steps)),
+			))
+
+			var out bytes.Buffer
+			cmd.Stdout = &out
+			cmd.Stderr = &out
+
+			s.jobsMu.Lock()
+			s.currentCancel = cancel
+			s.currentCmd = cmd
+			var startErr error
+			if sErr := cmd.Start(); sErr != nil {
+				startErr = sErr
+			} else {
+				s.currentPID = cmd.Process.Pid
+			}
+			s.jobsMu.Unlock()
+
+			execErr = runPipelineWithVRAMSampler(ctx, cmd, startErr, modelName, device, vramCfg)
+
+			s.jobsMu.Lock()
+			s.currentCancel = nil
+			s.currentCmd = nil
+			s.currentPID = 0
+			s.jobsMu.Unlock()
+			cancel()
+
+			output = out.Bytes()
+			// Log pipeline output
+			logPipelineOutput(string(output))
+
+			if execErr == nil {
+				break
+			}
+			if attempt == 0 && isOOMError(execErr, string(output)) {
+				Log("pipeline", "warn", fmt.Sprintf("Launch failed with OOM for %s at step %d, retrying once", job.Song, i+1))
+				time.Sleep(oomRetryDelay)
+				continue
+			}
+			break
 		}
-		pipelineArgs := append([]string{script}, stepArgs...)
-		cmd := exec.CommandContext(ctx, "bash", pipelineArgs...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		cmd.Env = buildPipelineEnv(append(stepEnv,
-			fmt.Sprintf("ONDA_STEP_IDS=%s", strings.Join(stepIDs, ",")),
-			fmt.Sprintf("ONDA_STEP_NAMES=%s", strings.Join(stepNames, ",")),
-			fmt.Sprintf("ONDA_CURRENT_STEP_INDEX=%d", i),
-			fmt.Sprintf("ONDA_TOTAL_STEPS=%d", len(steps)),
-		))
-
-		var out bytes.Buffer
-		cmd.Stdout = &out
-		cmd.Stderr = &out
-
-		s.jobsMu.Lock()
-		s.currentCancel = cancel
-		s.currentCmd = cmd
-		var startErr error
-		if sErr := cmd.Start(); sErr != nil {
-			startErr = sErr
-		} else {
-			s.currentPID = cmd.Process.Pid
-		}
-		s.jobsMu.Unlock()
-
-		err := runPipelineWithVRAMSampler(ctx, cmd, startErr, modelName, device, vramCfg)
-
-		s.jobsMu.Lock()
-		s.currentCancel = nil
-		s.currentCmd = nil
-		s.currentPID = 0
-		s.jobsMu.Unlock()
-		cancel()
-
-		output := out.Bytes()
-		// Log pipeline output
-		logPipelineOutput(string(output))
 
 		// Check for errors
-		if err != nil {
+		if execErr != nil {
 			duration := time.Since(state.StartedAt)
-			exitCode, signalName, _ := extractExitInfo(err)
+			exitCode, signalName, _ := extractExitInfo(execErr)
 			errMsg := strings.TrimSpace(string(output))
 			if errMsg == "" {
-				errMsg = err.Error()
+				errMsg = execErr.Error()
 			}
 			tail := tailOutput(errMsg, 40, 8192)
 			statusPath := filepath.Join(outputDir, "pipeline_status.json")
@@ -2998,12 +3247,14 @@ func (s *Server) handleSeparate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	s.jobs[song] = &JobState{Song: song, Status: "waiting", Index: s.nextIndex, TotalSteps: totalSteps, StartedAt: time.Now(), Steps: steps}
+	enqueued := JobRequest{Song: song, Args: pipelineArgs, Config: req, Steps: steps, Env: pipelineEnv}
+	vramReq := jobVRAMRequirement(enqueued)
+	s.jobs[song] = &JobState{Song: song, Status: "waiting", Index: s.nextIndex, TotalSteps: totalSteps, StartedAt: time.Now(), VRAMRequired: vramReq, Request: enqueued, Steps: steps}
 	s.nextIndex++
 	s.jobsMu.Unlock()
 
 	// Enqueue the job (with steps if multi-step)
-	s.jobQueue <- JobRequest{Song: song, Args: pipelineArgs, Config: req, Steps: steps, Env: pipelineEnv}
+	s.jobQueue <- enqueued
 
 	preset := req.Preset
 	if preset == "" {
