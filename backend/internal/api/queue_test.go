@@ -1424,3 +1424,208 @@ func TestHandleQueueRemoveSong_MissingSong(t *testing.T) {
 		t.Fatalf("expected 404, got %d: %s", rr.Code, rr.Body.String())
 	}
 }
+
+func TestHandleQueueRemoveSong_DeletesInputAndOutput(t *testing.T) {
+	root := setupQueueTestRoot(t)
+	s := newQueueTestServer(t)
+
+	inputPath := filepath.Join(root, "input", "song.wav")
+	if err := os.WriteFile(inputPath, []byte("audio-bytes"), 0o644); err != nil {
+		t.Fatalf("failed to create input: %v", err)
+	}
+	songDir := filepath.Join(root, "output", "song")
+	if err := os.MkdirAll(songDir, 0o755); err != nil {
+		t.Fatalf("failed to create output dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(songDir, "vocals.wav"), []byte("stem"), 0o644); err != nil {
+		t.Fatalf("failed to create stem: %v", err)
+	}
+
+	s.jobsMu.Lock()
+	s.jobs["song"] = &JobState{Song: "song", Status: "done"}
+	s.jobsMu.Unlock()
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/queue/song?delete_files=1&input=song.wav", nil)
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+
+	var resp struct {
+		Status  string   `json:"status"`
+		Song    string   `json:"song"`
+		Deleted []string `json:"deleted"`
+		Missing []string `json:"missing"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if resp.Status != "removed" || resp.Song != "song" {
+		t.Errorf("unexpected response: %+v", resp)
+	}
+	if len(resp.Deleted) != 2 {
+		t.Errorf("expected 2 deleted entries, got %v", resp.Deleted)
+	}
+	if len(resp.Missing) != 0 {
+		t.Errorf("expected no missing entries, got %v", resp.Missing)
+	}
+
+	if _, err := os.Stat(inputPath); !os.IsNotExist(err) {
+		t.Errorf("input file should be deleted, stat err = %v", err)
+	}
+	if _, err := os.Stat(songDir); !os.IsNotExist(err) {
+		t.Errorf("output dir should be deleted, stat err = %v", err)
+	}
+	s.jobsMu.RLock()
+	_, stillQueued := s.jobs["song"]
+	s.jobsMu.RUnlock()
+	if stillQueued {
+		t.Error("job should be removed from the queue")
+	}
+}
+
+func TestHandleQueueRemoveSong_DeleteFilesIdempotent(t *testing.T) {
+	setupQueueTestRoot(t)
+	s := newQueueTestServer(t)
+
+	s.jobsMu.Lock()
+	s.jobs["song"] = &JobState{Song: "song", Status: "done"}
+	s.jobsMu.Unlock()
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/queue/song?delete_files=1&input=song.wav", nil)
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	var resp struct {
+		Deleted []string `json:"deleted"`
+		Missing []string `json:"missing"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if len(resp.Deleted) != 0 {
+		t.Errorf("expected nothing deleted, got %v", resp.Deleted)
+	}
+	if len(resp.Missing) != 2 {
+		t.Errorf("expected both paths reported missing, got %v", resp.Missing)
+	}
+}
+
+func TestHandleQueueRemoveSong_RejectsTraversal(t *testing.T) {
+	root := setupQueueTestRoot(t)
+	s := newQueueTestServer(t)
+
+	outside := filepath.Join(root, "secret.wav")
+	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
+		t.Fatalf("failed to create secret: %v", err)
+	}
+
+	s.jobsMu.Lock()
+	s.jobs["song"] = &JobState{Song: "song", Status: "done"}
+	s.jobsMu.Unlock()
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/queue/song?delete_files=1&input=../secret.wav", nil)
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Errorf("file outside input must not be deleted: %v", err)
+	}
+}
+
+func TestHandleQueueRemoveSong_ProcessingNotDeadIs409(t *testing.T) {
+	root := setupQueueTestRoot(t)
+	s := newQueueTestServer(t)
+
+	inputPath := filepath.Join(root, "input", "song.wav")
+	if err := os.WriteFile(inputPath, []byte("audio-bytes"), 0o644); err != nil {
+		t.Fatalf("failed to create input: %v", err)
+	}
+
+	origKillGroup := killProcessGroup
+	killProcessGroup = func(pgid int) error { return nil }
+	defer func() { killProcessGroup = origKillGroup }()
+
+	origKill := killProcess
+	killProcess = func(pid int) error { return nil }
+	defer func() { killProcess = origKill }()
+
+	origTimeout := queueDeleteWaitTimeout
+	queueDeleteWaitTimeout = 20 * time.Millisecond
+	defer func() { queueDeleteWaitTimeout = origTimeout }()
+
+	neverClosed := make(chan struct{})
+	s.jobsMu.Lock()
+	s.currentDone = neverClosed
+	s.currentPID = 4242
+	s.currentCancel = func() {}
+	s.jobs["song"] = &JobState{Song: "song", Status: "processing"}
+	s.jobsMu.Unlock()
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/queue/song?delete_files=1&input=song.wav", nil)
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusConflict {
+		t.Fatalf("expected 409, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if _, err := os.Stat(inputPath); err != nil {
+		t.Errorf("input file must not be deleted when the process never stops: %v", err)
+	}
+	s.jobsMu.RLock()
+	_, queued := s.jobs["song"]
+	s.jobsMu.RUnlock()
+	if !queued {
+		t.Error("job should stay in the queue when deletion is aborted")
+	}
+}
+
+func TestHandleQueueRemoveSong_WaitsForProcessingThenDeletes(t *testing.T) {
+	root := setupQueueTestRoot(t)
+	s := newQueueTestServer(t)
+
+	inputPath := filepath.Join(root, "input", "song.wav")
+	if err := os.WriteFile(inputPath, []byte("audio-bytes"), 0o644); err != nil {
+		t.Fatalf("failed to create input: %v", err)
+	}
+
+	origKillGroup := killProcessGroup
+	killProcessGroup = func(pgid int) error { return nil }
+	defer func() { killProcessGroup = origKillGroup }()
+
+	origKill := killProcess
+	killProcess = func(pid int) error { return nil }
+	defer func() { killProcess = origKill }()
+
+	done := make(chan struct{})
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		close(done)
+	}()
+
+	s.jobsMu.Lock()
+	s.currentDone = done
+	s.currentPID = 4242
+	s.currentCancel = func() {}
+	s.jobs["song"] = &JobState{Song: "song", Status: "processing"}
+	s.jobsMu.Unlock()
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/queue/song?delete_files=1&input=song.wav", nil)
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if _, err := os.Stat(inputPath); !os.IsNotExist(err) {
+		t.Errorf("input file should be deleted after the process stops, stat err = %v", err)
+	}
+}

@@ -149,6 +149,10 @@ type Server struct {
 	currentCancel context.CancelFunc
 	currentCmd    *exec.Cmd
 	currentPID    int
+	// currentDone is closed when the command currently assigned to the worker
+	// finishes (cmd.Wait returns). Queue deletion uses it to guarantee the
+	// process is truly dead before touching files.
+	currentDone chan struct{}
 	// Queue-wide VRAM validation: one scan at the start of the queue, then
 	// pure chaining without re-measuring. New jobs that need more than the
 	// already-validated maximum trigger a single additional check.
@@ -195,6 +199,24 @@ var killProcessGroup = func(pgid int) error {
 // after the pipeline context has been cancelled. If Wait() does not return,
 // the job is abandoned so the worker never gets stuck.
 const pipelineWaitTimeout = 5 * time.Second
+
+// queueDeleteWaitTimeout is how long queue deletion waits for a cancelled
+// processing job to actually exit before refusing to delete any file.
+var queueDeleteWaitTimeout = pipelineWaitTimeout
+
+// waitForClose reports whether done is closed within timeout. A nil channel is
+// treated as already closed (there is no process to wait for).
+func waitForClose(done <-chan struct{}, timeout time.Duration) bool {
+	if done == nil {
+		return true
+	}
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
+}
 
 // waitCmdResult waits for cmd.Wait() to return. If ctx is cancelled, it waits
 // up to pipelineWaitTimeout for Wait() to return; if it still hasn't, it
@@ -1285,8 +1307,13 @@ func (s *Server) handleQueueClear(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleQueueRemoveSong removes a single queued job by song name. If that song
-// is the one currently processing, its pipeline process is cancelled. No user
-// files are deleted.
+// is the one currently processing, its pipeline process is cancelled.
+//
+// By default no user files are deleted. When the request includes
+// ?delete_files=1 the original input file (named by ?input=<basename>) and the
+// output/{song} stems directory are removed too. A processing job is cancelled
+// and waited on; if it does not stop in time the request fails with 409 and no
+// file is touched.
 // DELETE /api/queue/{song}
 func (s *Server) handleQueueRemoveSong(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
@@ -1306,25 +1333,118 @@ func (s *Server) handleQueueRemoveSong(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.jobsMu.Lock()
-	defer s.jobsMu.Unlock()
+	query := r.URL.Query()
+	deleteFiles := query.Get("delete_files") == "1" || strings.EqualFold(query.Get("delete_files"), "true")
+	inputName := query.Get("input")
 
+	if deleteFiles {
+		if _, err := safeDataSubPath("output", song); err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "invalid song name"})
+			return
+		}
+		if inputName != "" {
+			if _, err := safeDataSubPath("input", inputName); err != nil {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]string{"error": "invalid input name"})
+				return
+			}
+		}
+	}
+
+	s.jobsMu.Lock()
 	job, ok := s.jobs[song]
 	if !ok {
+		s.jobsMu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
 		json.NewEncoder(w).Encode(map[string]string{"error": "song not found in queue"})
 		return
 	}
 
+	var done chan struct{}
 	if job.Status == "processing" {
+		done = s.currentDone
 		s.cancelCurrentJob()
 	}
 
+	if !deleteFiles {
+		delete(s.jobs, song)
+		s.jobsMu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"status": "removed", "song": song})
+		return
+	}
+
+	// The caller asked to delete files on disk: make sure the pipeline process
+	// is really gone before touching its input/output. Cancelling is not enough
+	// if the process is stuck, so wait for cmd.Wait to return (or time out).
+	if job.Status == "processing" {
+		s.jobsMu.Unlock()
+		if !waitForClose(done, queueDeleteWaitTimeout) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			json.NewEncoder(w).Encode(map[string]string{
+				"error": "el proceso no terminó a tiempo; no se borra nada",
+			})
+			return
+		}
+		s.jobsMu.Lock()
+	}
+
 	delete(s.jobs, song)
+	s.jobsMu.Unlock()
+	s.resetQueueVRAMScan()
+
+	deleted := make([]string, 0, 2)
+	missing := make([]string, 0, 2)
+
+	deleteCandidate := func(subdir, name, kind string) error {
+		path, err := safeDataSubPath(subdir, name)
+		if err != nil {
+			return err
+		}
+		files, bytes, existed, err := deletePathWithStats(path)
+		if err != nil {
+			return err
+		}
+		rel := subdir + "/" + name
+		if !existed {
+			missing = append(missing, rel)
+			return nil
+		}
+		logDeletion(r, kind, rel, int64(files), bytes)
+		deleted = append(deleted, rel)
+		return nil
+	}
+
+	var deleteErr error
+	if inputName != "" {
+		if err := deleteCandidate("input", inputName, "queue-input"); err != nil {
+			deleteErr = err
+		}
+	}
+	if deleteErr == nil {
+		if err := deleteCandidate("output", song, "queue-output"); err != nil {
+			deleteErr = err
+		}
+	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"status": "removed", "song": song})
+	if deleteErr != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{"error": deleteErr.Error()})
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":  "removed",
+		"song":    song,
+		"deleted": deleted,
+		"missing": missing,
+	})
 }
 
 // handleQueueCancel cancels the currently running job and removes it from the queue.
@@ -2052,9 +2172,11 @@ func (s *Server) runSinglePipeline(job JobRequest, state *JobState) {
 		cmd.Stdout = &out
 		cmd.Stderr = &out
 
+		done := make(chan struct{})
 		s.jobsMu.Lock()
 		s.currentCancel = cancel
 		s.currentCmd = cmd
+		s.currentDone = done
 		var startErr error
 		if sErr := cmd.Start(); sErr != nil {
 			startErr = sErr
@@ -2069,7 +2191,9 @@ func (s *Server) runSinglePipeline(job JobRequest, state *JobState) {
 		s.currentCancel = nil
 		s.currentCmd = nil
 		s.currentPID = 0
+		s.currentDone = nil
 		s.jobsMu.Unlock()
+		close(done)
 		cancel()
 
 		output = out.Bytes()
@@ -2227,9 +2351,11 @@ func (s *Server) runMultiStepPipeline(job JobRequest, steps []cli.PipelineStep, 
 			cmd.Stdout = &out
 			cmd.Stderr = &out
 
+			done := make(chan struct{})
 			s.jobsMu.Lock()
 			s.currentCancel = cancel
 			s.currentCmd = cmd
+			s.currentDone = done
 			var startErr error
 			if sErr := cmd.Start(); sErr != nil {
 				startErr = sErr
@@ -2244,7 +2370,9 @@ func (s *Server) runMultiStepPipeline(job JobRequest, steps []cli.PipelineStep, 
 			s.currentCancel = nil
 			s.currentCmd = nil
 			s.currentPID = 0
+			s.currentDone = nil
 			s.jobsMu.Unlock()
+			close(done)
 			cancel()
 
 			output = out.Bytes()

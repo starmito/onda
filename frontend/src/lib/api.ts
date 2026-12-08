@@ -522,14 +522,24 @@ export async function clearQueue(): Promise<void> {
   }
 }
 
-export async function deleteQueueSong(song: string): Promise<{ status: string; song: string }> {
-  const res = await fetch(`${API_BASE}/api/queue/${encodeURIComponent(song)}`, {
+export interface DeleteQueueSongResult {
+  status: string;
+  song: string;
+  deleted?: string[];
+  missing?: string[];
+}
+
+export async function deleteQueueSong(song: string, inputName?: string): Promise<DeleteQueueSongResult> {
+  const params = new URLSearchParams();
+  params.set('delete_files', '1');
+  if (inputName) params.set('input', inputName);
+  const res = await fetch(`${API_BASE}/api/queue/${encodeURIComponent(song)}?${params.toString()}`, {
     method: 'DELETE',
   });
   if (!res.ok) {
     throw new Error(`Queue remove failed with status ${res.status}: ${res.statusText}`);
   }
-  return (await res.json()) as { status: string; song: string };
+  return (await res.json()) as DeleteQueueSongResult;
 }
 
 export async function cancelQueue(): Promise<{ status: string }> {

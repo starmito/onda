@@ -260,13 +260,13 @@ describe('PipelineView', () => {
     unmount(app);
   });
 
-  it('clicking the row remove button calls DELETE /api/queue/{song}', async () => {
+  it('clicking the row remove button deletes the queue entry and its files', async () => {
     globalThis.fetch = vi.fn((url: RequestInfo | URL) => {
       const path = typeof url === 'string' ? url : url.toString();
       if (path.includes('/api/queue/song')) {
         return Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ status: 'removed', song: 'song' }),
+          json: () => Promise.resolve({ status: 'removed', song: 'song', deleted: [], missing: [] }),
         } as Response);
       }
       return Promise.resolve({ ok: true, json: () => Promise.resolve({}) } as Response);
@@ -298,6 +298,9 @@ describe('PipelineView', () => {
       typeof call[0] === 'string' && call[0].includes('/api/queue/song')
     );
     expect(deleteCall).toBeTruthy();
+    const deleteUrl = new URL(deleteCall![0] as string, 'http://localhost');
+    expect(deleteUrl.searchParams.get('delete_files')).toBe('1');
+    expect(deleteUrl.searchParams.get('input')).toBe('song.wav');
     expect(deleteCall![1]).toMatchObject({ method: 'DELETE' });
     expect(onQueueChange).toHaveBeenCalled();
 
