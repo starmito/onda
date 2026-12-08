@@ -45,9 +45,8 @@ func TestWorker_SingleVRAMScanForQueue(t *testing.T) {
 	fakeAudioWav(t, longPath, 600)
 
 	// Disable VRAM sampling so we count only queue-level scans.
-	origSampler := recordMeasuredVRAMPeak
-	recordMeasuredVRAMPeak = func(context.Context, string, string, VRAMConfig, <-chan bool) {}
-	defer func() { recordMeasuredVRAMPeak = origSampler }()
+	origSampler := swapRecordMeasuredVRAMPeak(func(context.Context, string, string, VRAMConfig, <-chan bool) {})
+	defer swapRecordMeasuredVRAMPeak(origSampler)
 
 	var calls atomic.Int32
 	origGPU := gpuInfoProvider
@@ -405,9 +404,8 @@ func TestWorker_ResetsVRAMScanForNewQueue(t *testing.T) {
 	t.Setenv("ONDA_PIPELINE_SCRIPT", fakePipeline)
 
 	// Disable VRAM sampling so we count only queue-level scans.
-	origSampler := recordMeasuredVRAMPeak
-	recordMeasuredVRAMPeak = func(context.Context, string, string, VRAMConfig, <-chan bool) {}
-	defer func() { recordMeasuredVRAMPeak = origSampler }()
+	origSampler := swapRecordMeasuredVRAMPeak(func(context.Context, string, string, VRAMConfig, <-chan bool) {})
+	defer swapRecordMeasuredVRAMPeak(origSampler)
 
 	var calls atomic.Int32
 	origGPU := gpuInfoProvider

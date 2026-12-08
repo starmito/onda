@@ -20,6 +20,18 @@ func mapKeys(m map[string]MeasuredVRAMRecord) []string {
 	return keys
 }
 
+// swapRecordMeasuredVRAMPeak atomically replaces the active VRAM measurement
+// hook and returns the previous function. Tests use it to disable sampling
+// without racing against goroutines that read the hook.
+func swapRecordMeasuredVRAMPeak(fn recordMeasuredVRAMPeakFn) recordMeasuredVRAMPeakFn {
+	var newPtr recordMeasuredVRAMPeakFn = fn
+	oldPtr := recordMeasuredVRAMPeakHook.Swap(&newPtr)
+	if oldPtr == nil {
+		return nil
+	}
+	return *oldPtr
+}
+
 func TestVramMeasuredKey_IsStableAndSensitiveToModelStepDevice(t *testing.T) {
 	base := VRAMConfig{
 		SegmentSize:   512,
