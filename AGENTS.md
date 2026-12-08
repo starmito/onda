@@ -26,10 +26,15 @@ Reglas OBLIGATORIAS para cualquier agente que trabaje en este repositorio. Incum
 
 ## ✅ SIEMPRE
 
-- Compilar y pasar TODOS los tests antes de commitear:
-  - `cd backend && go build ./... && go test ./...`
-  - `pytest` desde la raíz del repo
-  - `cd frontend && npm run check && npm run test && npm run build`
+- **Prueba solo lo que tocas**: antes de commitear ejecuta `tools/test-affected.sh`. Si la base no es `main`, pásala como argumento (`bash tools/test-affected.sh <base>`).
+- **Suite completa** (`pytest -m ""`, `cd backend && go build ./... && go test ./...`, `cd frontend && npm run check && npm run test && npm run build`) solo en:
+  - release o cambios de contrato/modelos compartidos,
+  - cambios de dependencias (`requirements*.txt`, `pyproject.toml`, `package.json`, `go.mod`, `go.sum`),
+  - cambios de Docker/compose/`prueba.sh`,
+  - o si `tools/test-affected.sh` no puede determinar el alcance.
+- **Prohibido** lanzar pipelines de inferencia/Demucs si el cambio no toca el pipeline.
+- El E2E debe ser el flujo afectado, con el audio más corto posible.
+- Compilar siempre lo que toques (`go build ./...` en backend, `npm run build` en frontend cuando aplica).
 - Ejecutar los **guardianes del repo** antes de commitear cambios de dependencias o código de terceros:
   - `tools/check-gitignore.sh` — asegura que `.hermes/` y rutas ignoradas no están trackeadas.
   - `tools/check-deps.sh` — asegura que los requirements Python están fijados y coinciden con `requirements.lock`.
