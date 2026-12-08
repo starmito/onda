@@ -34,10 +34,6 @@ VR_MODEL_MAP = {
         "ckpt": "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
         "yaml": "model_bs_roformer_ep_317_sdr_12.9755.yaml",
     },
-    "BS_PolarFormer": {
-        "ckpt": "model_bs_polarformer_float16.ckpt",
-        "yaml": "model_bs_polarformer_float16.yaml",
-    },
     "Viperx_Other": {
         "ckpt": "model_bs_roformer_ep_937_sdr_10.5309.ckpt",
         "yaml": "model_bs_roformer_ep_937_sdr_10.5309.yaml",
