@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -90,12 +91,14 @@ func TestWorker_SingleVRAMScanForQueue(t *testing.T) {
 			Config: cfg,
 		}
 		req := jobVRAMRequirement(job)
+		s.jobsMu.Lock()
 		s.jobs[song] = &JobState{
 			Song:         song,
 			Status:       "waiting",
 			Request:      job,
 			VRAMRequired: req,
 		}
+		s.jobsMu.Unlock()
 		s.jobQueue <- job
 	}
 
@@ -489,5 +492,58 @@ func TestWorker_ResetsVRAMScanForNewQueue(t *testing.T) {
 
 	if got := calls.Load(); got != 2 {
 		t.Fatalf("expected 2 GPU scans total (one per queue), got %d", got)
+	}
+}
+
+func TestExpireBlockedJobs_ConcurrentWithValidate(t *testing.T) {
+	setupQueueTestRoot(t)
+	s := newQueueTestServer(t)
+
+	// Force a GPU read failure so validateJobVRAM tries to mark a job as
+	// blocked while expireBlockedJobs resets the queue-wide VRAM scan.
+	origGPU := gpuInfoProvider
+	defer func() { gpuInfoProvider = origGPU }()
+	gpuInfoProvider = func() GPUInfoResponse {
+		return GPUInfoResponse{OK: false, Error: "driver unavailable"}
+	}
+
+	blockedReq := JobRequest{Song: "blocked_song", Args: []string{"arg"}, Config: SeparateRequest{Input: "/app/input/blocked_song.wav"}}
+	s.jobs["blocked_song"] = &JobState{
+		Song:      "blocked_song",
+		Status:    "blocked_no_gpu",
+		StartedAt: time.Now().Add(-(blockedAutoFailSeconds + 5) * time.Second),
+		Request:   blockedReq,
+	}
+
+	validateReq := JobRequest{Song: "validate_song", Args: []string{"arg"}, Config: SeparateRequest{Input: "/app/input/validate_song.wav"}}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for ctx.Err() == nil {
+			s.validateJobVRAM(validateReq)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for ctx.Err() == nil {
+			s.expireBlockedJobs()
+		}
+	}()
+
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("deadlock detected: concurrent validateJobVRAM and expireBlockedJobs did not finish")
 	}
 }

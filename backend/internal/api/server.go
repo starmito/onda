@@ -1385,6 +1385,9 @@ func (s *Server) resetQueueVRAMScan() {
 // validates every waiting job at once. Subsequent jobs run without measuring
 // unless their requirement exceeds the maximum already validated. The job
 // state is updated directly when it is blocked.
+//
+// This function never holds jobsMu and queueVramMu at the same time, which
+// prevents an ABBA deadlock with expireBlockedJobs.
 func (s *Server) validateJobVRAM(job JobRequest) (proceed bool, blockedReason string) {
 	if job.Config.ForceVRAM {
 		return true, ""
@@ -1393,25 +1396,44 @@ func (s *Server) validateJobVRAM(job JobRequest) (proceed bool, blockedReason st
 	required := jobVRAMRequirement(job)
 
 	s.queueVramMu.Lock()
-	if s.queueVramChecked && required <= s.queueVramMaxRequired {
-		s.queueVramMu.Unlock()
+	checked := s.queueVramChecked
+	maxRequired := s.queueVramMaxRequired
+	s.queueVramMu.Unlock()
+	if checked && required <= maxRequired {
 		return true, ""
 	}
-	s.queueVramMu.Unlock()
 
 	// We need a fresh GPU reading. This is the only call for the whole queue
 	// when queueVramChecked is false, or the single additional call for a
 	// more demanding new job.
 	gpu := gpuInfoProvider()
 
+	// Fast path for the current job when the queue has already been scanned.
 	s.queueVramMu.Lock()
-	defer s.queueVramMu.Unlock()
+	if s.queueVramChecked {
+		blocked, reason, req := checkJobVRAM(job, gpu)
+		if blocked {
+			s.queueVramMu.Unlock()
+			s.jobsMu.Lock()
+			if state, ok := s.jobs[job.Song]; ok {
+				markJobBlockedNoGPU(state, reason)
+			}
+			s.jobsMu.Unlock()
+			return false, reason
+		}
+		if req > s.queueVramMaxRequired {
+			s.queueVramMaxRequired = req
+		}
+		s.queueVramMu.Unlock()
+		return true, ""
+	}
 
 	if !gpu.OK {
 		reason := "no se puede leer la VRAM del dispositivo; revisa el driver / nvidia-smi"
 		if gpu.Error != "" {
 			reason = gpu.Error
 		}
+		s.queueVramMu.Unlock()
 		s.jobsMu.Lock()
 		if state, ok := s.jobs[job.Song]; ok {
 			markJobBlockedNoGPU(state, reason)
@@ -1420,60 +1442,78 @@ func (s *Server) validateJobVRAM(job JobRequest) (proceed bool, blockedReason st
 		return false, reason
 	}
 
-	if !s.queueVramChecked {
-		// Initial scan: validate all waiting jobs with this single reading.
-		// Jobs that do not fit are marked blocked_no_gpu; the rest update the
-		// queue-wide maximum so the worker can chain them without measuring.
-		s.jobsMu.Lock()
-		maxReq := 0
-		for _, state := range s.jobs {
-			if state.Status != "waiting" {
-				continue
-			}
-			blocked, reason, req := checkJobVRAM(state.Request, gpu)
-			if blocked {
-				markJobBlockedNoGPU(state, reason)
-				continue
-			}
-			if req > maxReq {
-				maxReq = req
-			}
+	// Initial scan: copy waiting jobs under jobsMu, compute and update the
+	// queue-wide state under queueVramMu, then apply blocked markings under
+	// jobsMu. The locks are never nested, preventing an ABBA deadlock with
+	// expireBlockedJobs.
+	s.queueVramMu.Unlock()
+
+	type jobSnapshot struct {
+		song    string
+		request JobRequest
+	}
+	s.jobsMu.Lock()
+	waiting := make([]jobSnapshot, 0, len(s.jobs))
+	for _, state := range s.jobs {
+		if state.Status == "waiting" {
+			waiting = append(waiting, jobSnapshot{song: state.Song, request: state.Request})
 		}
-		s.queueVramChecked = true
-		// The current job is included in the scan above because it is still
-		// marked as waiting; use the same precise check for its result.
-		currentBlocked, currentReason, currentReq := checkJobVRAM(job, gpu)
-		if currentBlocked {
+	}
+	s.jobsMu.Unlock()
+
+	s.queueVramMu.Lock()
+	// Another goroutine may have scanned the queue while we copied; if so,
+	// fall back to the single-job check without re-scanning.
+	if s.queueVramChecked {
+		s.queueVramMu.Unlock()
+		blocked, reason, req := checkJobVRAM(job, gpu)
+		if blocked {
+			s.jobsMu.Lock()
 			if state, ok := s.jobs[job.Song]; ok {
-				markJobBlockedNoGPU(state, currentReason)
+				markJobBlockedNoGPU(state, reason)
 			}
-			s.queueVramMaxRequired = maxReq
 			s.jobsMu.Unlock()
-			return false, currentReason
+			return false, reason
 		}
-		if currentReq > maxReq {
-			maxReq = currentReq
+		s.queueVramMu.Lock()
+		if req > s.queueVramMaxRequired {
+			s.queueVramMaxRequired = req
 		}
-		s.queueVramMaxRequired = maxReq
-		s.jobsMu.Unlock()
+		s.queueVramMu.Unlock()
 		return true, ""
 	}
 
-	// The queue was already scanned but this job needs more than the
-	// previously validated maximum. Check only this job once.
-	blocked, reason, req := checkJobVRAM(job, gpu)
-	if blocked {
-		s.jobsMu.Lock()
-		if state, ok := s.jobs[job.Song]; ok {
+	maxReq := 0
+	blockedSongs := make(map[string]string)
+	for _, snap := range waiting {
+		blocked, reason, req := checkJobVRAM(snap.request, gpu)
+		if blocked {
+			blockedSongs[snap.song] = reason
+			continue
+		}
+		if req > maxReq {
+			maxReq = req
+		}
+	}
+	currentBlocked, currentReason, currentReq := checkJobVRAM(job, gpu)
+	if currentBlocked {
+		blockedSongs[job.Song] = currentReason
+	} else if currentReq > maxReq {
+		maxReq = currentReq
+	}
+	s.queueVramChecked = true
+	s.queueVramMaxRequired = maxReq
+	s.queueVramMu.Unlock()
+
+	s.jobsMu.Lock()
+	for song, reason := range blockedSongs {
+		if state, ok := s.jobs[song]; ok && state.Status == "waiting" {
 			markJobBlockedNoGPU(state, reason)
 		}
-		s.jobsMu.Unlock()
-		return false, reason
 	}
-	if req > s.queueVramMaxRequired {
-		s.queueVramMaxRequired = req
-	}
-	return true, ""
+	s.jobsMu.Unlock()
+
+	return !currentBlocked, currentReason
 }
 
 func (s *Server) worker() {
