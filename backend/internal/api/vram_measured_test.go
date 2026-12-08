@@ -33,6 +33,7 @@ func swapRecordMeasuredVRAMPeak(fn recordMeasuredVRAMPeakFn) recordMeasuredVRAMP
 }
 
 func TestVramMeasuredKey_IsStableAndSensitiveToModelStepDevice(t *testing.T) {
+	mockGPUUUID(t, "test-gpu-uuid")
 	base := VRAMConfig{
 		SegmentSize:   512,
 		ChunkSize:     35,
@@ -66,6 +67,11 @@ func TestVramMeasuredKey_IsStableAndSensitiveToModelStepDevice(t *testing.T) {
 		t.Errorf("different device should produce different key, got %q", got)
 	}
 
+	// Different GPU UUID -> different key.
+	if got := vramMeasuredKeyWithGPU("htdemucs_ft", "demucs", "cuda", "other-gpu", base, captured); got == key1 {
+		t.Errorf("different GPU UUID should produce different key, got %q", got)
+	}
+
 	// Different captured flag value -> different key.
 	changed := base
 	changed.DemucsSegment = 3
@@ -73,14 +79,15 @@ func TestVramMeasuredKey_IsStableAndSensitiveToModelStepDevice(t *testing.T) {
 		t.Errorf("different captured flag should produce different key, got %q", got)
 	}
 
-	// Wildcard key (no captured flags) is just model|step|device.
+	// Wildcard key (no captured flags) is model|step|device|gpu_uuid.
 	wildcard := vramMeasuredKey("htdemucs_ft", "demucs", "cuda", base, nil)
-	if want := "htdemucs_ft|demucs|cuda"; wildcard != want {
+	if want := "htdemucs_ft|demucs|cuda|test-gpu-uuid"; wildcard != want {
 		t.Errorf("wildcard key = %q, want %q", wildcard, want)
 	}
 }
 
 func TestVramMeasuredStore_RoundTrip(t *testing.T) {
+	mockGPUUUID(t, "test-gpu-uuid")
 	dir := t.TempDir()
 	path := filepath.Join(dir, vramMeasuredFileName)
 	store := newVRAMMeasuredStore(path)
@@ -153,10 +160,11 @@ func TestVramMeasuredStore_RoundTrip(t *testing.T) {
 // with modern "flag=value" keys keeps its captured flags and values on load.
 // Regression test for task 57: previously load() cleared every record's flags.
 func TestVramMeasuredStore_LoadPreservesNewFormatFlags(t *testing.T) {
+	mockGPUUUID(t, "test-gpu-uuid")
 	dir := t.TempDir()
 	path := filepath.Join(dir, vramMeasuredFileName)
 
-	newKey := "bs_roformer_sw_6stem|vocal|cuda|batch_size=1|chunk_size=0|segment_size=1101"
+	newKey := "bs_roformer_sw_6stem|vocal|cuda|test-gpu-uuid|batch_size=1|chunk_size=0|segment_size=1101"
 	payload := map[string]MeasuredVRAMRecord{
 		newKey: {
 			PeakMBMax:  4965,
@@ -202,11 +210,12 @@ func TestVramMeasuredStore_LoadPreservesNewFormatFlags(t *testing.T) {
 // TestVramMeasuredStore_LoadMigratesLegacyKeysToWildcard verifies that legacy
 // hash/duration keys are migrated to the wildcard key and lose their flags.
 func TestVramMeasuredStore_LoadMigratesLegacyKeysToWildcard(t *testing.T) {
+	mockGPUUUID(t, "test-gpu-uuid")
 	dir := t.TempDir()
 	path := filepath.Join(dir, vramMeasuredFileName)
 
 	legacyKey := "bs_roformer_sw_6stem|vocal|cuda|fb6dc349e617a901|240"
-	wildcardKey := "bs_roformer_sw_6stem|vocal|cuda"
+	wildcardKey := "bs_roformer_sw_6stem|vocal|cuda|test-gpu-uuid"
 	payload := map[string]MeasuredVRAMRecord{
 		legacyKey: {
 			PeakMBMax:  4137,
@@ -247,23 +256,24 @@ func TestVramMeasuredStore_LoadMigratesLegacyKeysToWildcard(t *testing.T) {
 // TestVramMeasuredStore_LoadFiltersLowPeaks verifies that entries with a peak
 // below the measurable threshold are discarded on load.
 func TestVramMeasuredStore_LoadFiltersLowPeaks(t *testing.T) {
+	mockGPUUUID(t, "test-gpu-uuid")
 	dir := t.TempDir()
 	path := filepath.Join(dir, vramMeasuredFileName)
 
 	payload := map[string]MeasuredVRAMRecord{
-		"model|vocal|cuda": {
+		"model|vocal|cuda|test-gpu-uuid": {
 			PeakMBMax:  50,
 			PeakMBLast: 50,
 			N:          5,
 			LastTS:     time.Now().UTC(),
 		},
-		"model|vocal|cuda|batch_size=1": {
+		"model|vocal|cuda|test-gpu-uuid|batch_size=1": {
 			PeakMBMax:  0,
 			PeakMBLast: 0,
 			N:          3,
 			LastTS:     time.Now().UTC(),
 		},
-		"model|vocal|cuda|batch_size=2": {
+		"model|vocal|cuda|test-gpu-uuid|batch_size=2": {
 			PeakMBMax:  500,
 			PeakMBLast: 500,
 			N:          10,
@@ -283,7 +293,7 @@ func TestVramMeasuredStore_LoadFiltersLowPeaks(t *testing.T) {
 	if len(store.data) != 1 {
 		t.Errorf("loaded %d records, want 1", len(store.data))
 	}
-	if _, ok := store.get("model|vocal|cuda|batch_size=2"); !ok {
+	if _, ok := store.get("model|vocal|cuda|test-gpu-uuid|batch_size=2"); !ok {
 		t.Errorf("valid record should be preserved")
 	}
 }
@@ -320,6 +330,7 @@ func TestMeasuredVRAMValue_PrefersMaxForLegacyRecords(t *testing.T) {
 func TestRecordMeasuredVRAMPeak_Integration(t *testing.T) {
 	setupTestLogStore(t)
 	resetLogBuffer()
+	mockGPUUUID(t, "test-gpu-uuid")
 	root := setTestRoot(t, "vram-measured-integ-")
 	mockResourceProviders(t)
 
@@ -393,7 +404,7 @@ sleep 3
 	var foundKey string
 	var r MeasuredVRAMRecord
 	var ok bool
-	prefix := "bs_roformer_viperx|vocal|cuda"
+	prefix := "bs_roformer_viperx|vocal|cuda|test-gpu-uuid"
 	for k, v := range fresh.data {
 		if k == prefix || strings.HasPrefix(k, prefix+"|") {
 			foundKey = k
@@ -414,14 +425,12 @@ sleep 3
 	}
 }
 
-// TestHandleVRAMCalculator_MeasuredSource_RealStoreKey reproduces the bug
-// reported in task 50: the UI queries the calculator with only the model name,
-// but the persistent store contains a real measurement keyed with the old
-// model|step|device|flag-hash|duration format. Before the fix the calculator
-// falls back to the analytical estimate (2000 MB); after the fix it must
-// return the measured peak (4137 MB).
+// TestHandleVRAMCalculator_MeasuredSource_RealStoreKey verifies that a store
+// file with a modern exact key is returned by the calculator only when the
+// query provides the same flags and GPU UUID.
 func TestHandleVRAMCalculator_MeasuredSource_RealStoreKey(t *testing.T) {
 	setupTestLogStore(t)
+	mockGPUUUID(t, "test-gpu-uuid")
 	root := setTestRoot(t, "vram-calc-real-key-")
 
 	storeDir := filepath.Join(root, "config")
@@ -432,8 +441,14 @@ func TestHandleVRAMCalculator_MeasuredSource_RealStoreKey(t *testing.T) {
 	resetVRAMMeasuredStoreForTests()
 	vramMeasuredStoreInstance = newVRAMMeasuredStore(storePath)
 
-	// Key copied from the real deployed store (flag hash + duration bucket).
-	key := "bs_roformer_sw_6stem|vocal|cuda|fb6dc349e617a901|240"
+	cfg := VRAMConfig{
+		SegmentSize: 1101,
+		ChunkSize:   0,
+		BatchSize:   1,
+		NumOverlap:  2,
+	}
+	captured := vramFlagsCaptured(cfg, "vocal")
+	key := vramMeasuredKey("BS_Roformer_SW_6stem", "vocal", "cuda", cfg, captured)
 	getVRAMMeasuredStore().record(key, 4137, 92)
 	if err := getVRAMMeasuredStore().save(); err != nil {
 		t.Fatalf("save failed: %v", err)
@@ -448,8 +463,7 @@ func TestHandleVRAMCalculator_MeasuredSource_RealStoreKey(t *testing.T) {
 	s := &Server{mux: http.NewServeMux()}
 	s.mux.HandleFunc("GET /api/gpu/vram-calculator", s.handleVRAMCalculator)
 
-	// Query exactly as the deployed UI does for this model.
-	req := httptest.NewRequest(http.MethodGet, "/api/gpu/vram-calculator?models=BS_Roformer_SW_6stem", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/gpu/vram-calculator?models=BS_Roformer_SW_6stem&segment_size=1101&batch_size=1&chunk_size=0&num_overlap=2", nil)
 	rr := httptest.NewRecorder()
 	s.mux.ServeHTTP(rr, req)
 
@@ -485,6 +499,7 @@ func TestHandleVRAMCalculator_MeasuredSource_RealStoreKey(t *testing.T) {
 // the exact UI flags, so num_overlap is part of the key.
 func TestHandleVRAMCalculator_MeasuredSource_ExactNumOverlap(t *testing.T) {
 	setupTestLogStore(t)
+	mockGPUUUID(t, "test-gpu-uuid")
 	root := setTestRoot(t, "vram-calc-cascade-l1-")
 
 	storeDir := filepath.Join(root, "config")
@@ -495,28 +510,21 @@ func TestHandleVRAMCalculator_MeasuredSource_ExactNumOverlap(t *testing.T) {
 	resetVRAMMeasuredStoreForTests()
 	vramMeasuredStoreInstance = newVRAMMeasuredStore(storePath)
 
-	// Store key with only batch/chunk/segment, but captured includes overlap/shifts
-	// as observed in the deployed store (task 53).
-	key := "bs_roformer_sw_6stem|vocal|cuda|batch_size=1|chunk_size=0|segment_size=1101"
+	cfg := VRAMConfig{
+		SegmentSize: 1101,
+		ChunkSize:   0,
+		BatchSize:   1,
+		NumOverlap:  2,
+	}
+	captured := vramFlagsCaptured(cfg, "vocal")
+	key := vramMeasuredKey("BS_Roformer_SW_6stem", "vocal", "cuda", cfg, captured)
 	rec := MeasuredVRAMRecord{
 		PeakMBMax:  2441,
 		PeakMBLast: 2441,
 		N:          128,
 		LastTS:     time.Date(2026, 9, 25, 10, 0, 0, 0, time.UTC),
-		Flags: VRAMFlags{
-			SegmentSize: 1101,
-			ChunkSize:   0,
-			BatchSize:   1,
-			NumOverlap:  2,
-			Shifts:      1,
-		},
-		Captured: map[string]bool{
-			vramFlagSegmentSize: true,
-			vramFlagChunkSize:   true,
-			vramFlagBatchSize:   true,
-			vramFlagNumOverlap:  true,
-			vramFlagShifts:      true,
-		},
+		Flags:      vramFlagsFromConfig(cfg),
+		Captured:   captured,
 	}
 	getVRAMMeasuredStore().recordMeasured(key, rec)
 	if err := getVRAMMeasuredStore().save(); err != nil {
@@ -566,13 +574,13 @@ func TestHandleVRAMCalculator_MeasuredSource_ExactNumOverlap(t *testing.T) {
 	}
 }
 
-// TestHandleVRAMCalculator_MeasuredSource_CascadeLevel2 reproduces FALLO A from
-// task 53: there is a model-level wildcard measurement (4137 MB) and a more
-// specific measurement that does not match the queried flags. The calculator
-// must fall back to the model-level measurement and report it as measured.
-func TestHandleVRAMCalculator_MeasuredSource_CascadeLevel2(t *testing.T) {
+// TestHandleVRAMCalculator_WildcardNotUsedForFits verifies that a model-level
+// wildcard measurement is exposed as historical_max_mb but never used for
+// vram_mb or fits. This is the core of the VRAM fallback fix.
+func TestHandleVRAMCalculator_WildcardNotUsedForFits(t *testing.T) {
 	setupTestLogStore(t)
-	root := setTestRoot(t, "vram-calc-cascade-l2-")
+	mockGPUUUID(t, "test-gpu-uuid")
+	root := setTestRoot(t, "vram-calc-wildcard-not-fits-")
 
 	storeDir := filepath.Join(root, "config")
 	storePath := filepath.Join(storeDir, vramMeasuredFileName)
@@ -582,8 +590,8 @@ func TestHandleVRAMCalculator_MeasuredSource_CascadeLevel2(t *testing.T) {
 	resetVRAMMeasuredStoreForTests()
 	vramMeasuredStoreInstance = newVRAMMeasuredStore(storePath)
 
-	// Wildcard measurement for the model.
-	getVRAMMeasuredStore().record("bs_roformer_sw_6stem|vocal|cuda", 4137, 92)
+	// Wildcard measurement for the model (the old "a nivel modelo" value).
+	getVRAMMeasuredStore().record("bs_roformer_sw_6stem|vocal|cuda|test-gpu-uuid", 14000, 92)
 	if err := getVRAMMeasuredStore().save(); err != nil {
 		t.Fatalf("save failed: %v", err)
 	}
@@ -613,17 +621,17 @@ func TestHandleVRAMCalculator_MeasuredSource_CascadeLevel2(t *testing.T) {
 		t.Fatalf("expected 1 model, got %d", len(resp.Models))
 	}
 	m := resp.Models[0]
-	if m.Source != "measured" {
-		t.Errorf("source = %q, want measured", m.Source)
+	if m.Source != "estimated" {
+		t.Errorf("source = %q, want estimated", m.Source)
 	}
-	if m.VRAMMB != 4137 {
-		t.Errorf("vram_mb = %d, want 4137", m.VRAMMB)
+	if m.MeasuredMB != 0 {
+		t.Errorf("measured_mb = %d, want 0", m.MeasuredMB)
 	}
-	if m.MeasuredMB != 4137 {
-		t.Errorf("measured_mb = %d, want 4137", m.MeasuredMB)
+	if m.HistoricalMaxMB != 14000 {
+		t.Errorf("historical_max_mb = %d, want 14000", m.HistoricalMaxMB)
 	}
-	if m.MeasuredN != 92 {
-		t.Errorf("measured_n = %d, want 92", m.MeasuredN)
+	if m.MeasuredFlags == "a nivel modelo" {
+		t.Error("measured_flags must not be the model-level fallback")
 	}
 }
 
@@ -632,6 +640,7 @@ func TestHandleVRAMCalculator_MeasuredSource_CascadeLevel2(t *testing.T) {
 // previously valid measurement.
 func TestRecordMeasuredVRAMPeak_DiscardsZeroPeak(t *testing.T) {
 	setupTestLogStore(t)
+	mockGPUUUID(t, "test-gpu-uuid")
 	root := setTestRoot(t, "vram-zero-poison-")
 
 	storeDir := filepath.Join(root, "config")
@@ -677,7 +686,7 @@ func TestRecordMeasuredVRAMPeak_DiscardsZeroPeak(t *testing.T) {
 	if err := fresh.load(); err != nil {
 		t.Fatalf("load failed: %v", err)
 	}
-	r, ok := fresh.get("bs_roformer_sw_6stem|vocal|cuda")
+	r, ok := fresh.get("bs_roformer_sw_6stem|vocal|cuda|test-gpu-uuid")
 	if !ok {
 		t.Fatal("wildcard measurement disappeared")
 	}
@@ -698,6 +707,7 @@ func TestRecordMeasuredVRAMPeak_DiscardsZeroPeak(t *testing.T) {
 // a matching entry.
 func TestHandleVRAMCalculator_MeasuredSource(t *testing.T) {
 	setupTestLogStore(t)
+	mockGPUUUID(t, "test-gpu-uuid")
 	root := setTestRoot(t, "vram-calc-measured-")
 	_ = root
 
@@ -771,6 +781,7 @@ func TestHandleVRAMCalculator_MeasuredSource(t *testing.T) {
 // win and the representative (last success) value must be returned.
 func TestHandleVRAMCalculator_ExactFlagsBeatPoisonedModelLevel(t *testing.T) {
 	setupTestLogStore(t)
+	mockGPUUUID(t, "test-gpu-uuid")
 	root := setTestRoot(t, "vram-exact-beats-model-")
 
 	storeDir := filepath.Join(root, "config")
@@ -812,7 +823,7 @@ func TestHandleVRAMCalculator_ExactFlagsBeatPoisonedModelLevel(t *testing.T) {
 
 	// Model-level wildcard poisoned by a failed batch_size=8 job that peaked at
 	// 15247 MB. This value must not become the default for the model.
-	getVRAMMeasuredStore().record("bs_roformer_viperx|vocal|cuda", 15247, 31)
+	getVRAMMeasuredStore().record("bs_roformer_viperx|vocal|cuda|test-gpu-uuid", 15247, 31)
 
 	if err := getVRAMMeasuredStore().save(); err != nil {
 		t.Fatalf("save failed: %v", err)
@@ -865,6 +876,7 @@ func TestHandleVRAMCalculator_ExactFlagsBeatPoisonedModelLevel(t *testing.T) {
 // must be returned instead of falling back to a model-level value.
 func TestHandleVRAMCalculator_ExactFlagsForSW6Stem(t *testing.T) {
 	setupTestLogStore(t)
+	mockGPUUUID(t, "test-gpu-uuid")
 	root := setTestRoot(t, "vram-exact-sw6-")
 
 	storeDir := filepath.Join(root, "config")
@@ -897,7 +909,7 @@ func TestHandleVRAMCalculator_ExactFlagsForSW6Stem(t *testing.T) {
 	getVRAMMeasuredStore().recordMeasuredAttempt(key, rec, true)
 
 	// A higher model-level wildcard that could shadow the exact measurement.
-	getVRAMMeasuredStore().record("bs_roformer_sw_6stem|vocal|cuda", 11681, 12)
+	getVRAMMeasuredStore().record("bs_roformer_sw_6stem|vocal|cuda|test-gpu-uuid", 11681, 12)
 
 	if err := getVRAMMeasuredStore().save(); err != nil {
 		t.Fatalf("save failed: %v", err)
@@ -1000,29 +1012,30 @@ func TestVramMeasuredKey_IncludesChunkSizeZeroAndNumOverlap(t *testing.T) {
 // demucs_segment segment on non-Demucs models are discarded on load and never
 // become readable.
 func TestVramMeasuredStore_LoadDiscardsCorruptKeys(t *testing.T) {
+	mockGPUUUID(t, "test-gpu-uuid")
 	dir := t.TempDir()
 	path := filepath.Join(dir, vramMeasuredFileName)
 
 	payload := map[string]MeasuredVRAMRecord{
-		"bs_roformer_sw_6stem|vocal|cuda|batch_size=1|chunk_size=485100|demucs_segment=0": {
+		"bs_roformer_sw_6stem|vocal|cuda|test-gpu-uuid|batch_size=1|chunk_size=485100|demucs_segment=0": {
 			PeakMBMax:  2803,
 			PeakMBLast: 2803,
 			N:          2,
 			LastTS:     time.Now().UTC(),
 		},
-		"bs_roformer_sw_6stem|roformer|cuda|batch_size=1|chunk_size=485100|demucs_segment=0": {
+		"bs_roformer_sw_6stem|roformer|cuda|test-gpu-uuid|batch_size=1|chunk_size=485100|demucs_segment=0": {
 			PeakMBMax:  2803,
 			PeakMBLast: 2803,
 			N:          2,
 			LastTS:     time.Now().UTC(),
 		},
-		"mdx23c|mdx|cuda|segment_size=-1|batch_size=1": {
+		"mdx23c|mdx|cuda|test-gpu-uuid|segment_size=-1|batch_size=1": {
 			PeakMBMax:  2500,
 			PeakMBLast: 2500,
 			N:          1,
 			LastTS:     time.Now().UTC(),
 		},
-		"bs_roformer_viperx|vocal|cuda|batch_size=1|chunk_size=0|num_overlap=3|segment_size=1101": {
+		"bs_roformer_viperx|vocal|cuda|test-gpu-uuid|batch_size=1|chunk_size=0|num_overlap=3|segment_size=1101": {
 			PeakMBMax:  2475,
 			PeakMBLast: 2475,
 			N:          18,
@@ -1052,15 +1065,15 @@ func TestVramMeasuredStore_LoadDiscardsCorruptKeys(t *testing.T) {
 	}
 
 	for _, bad := range []string{
-		"bs_roformer_sw_6stem|vocal|cuda|batch_size=1|chunk_size=485100|demucs_segment=0",
-		"bs_roformer_sw_6stem|roformer|cuda|batch_size=1|chunk_size=485100|demucs_segment=0",
-		"mdx23c|mdx|cuda|segment_size=-1|batch_size=1",
+		"bs_roformer_sw_6stem|vocal|cuda|test-gpu-uuid|batch_size=1|chunk_size=485100|demucs_segment=0",
+		"bs_roformer_sw_6stem|roformer|cuda|test-gpu-uuid|batch_size=1|chunk_size=485100|demucs_segment=0",
+		"mdx23c|mdx|cuda|test-gpu-uuid|segment_size=-1|batch_size=1",
 	} {
 		if _, ok := store.get(bad); ok {
 			t.Errorf("corrupt key %q should have been discarded", bad)
 		}
 	}
-	if _, ok := store.get("bs_roformer_viperx|vocal|cuda|batch_size=1|chunk_size=0|num_overlap=3|segment_size=1101"); !ok {
+	if _, ok := store.get("bs_roformer_viperx|vocal|cuda|test-gpu-uuid|batch_size=1|chunk_size=0|num_overlap=3|segment_size=1101"); !ok {
 		t.Errorf("valid key should have been preserved")
 	}
 }
@@ -1070,6 +1083,7 @@ func TestVramMeasuredStore_LoadDiscardsCorruptKeys(t *testing.T) {
 // returned by the calculator for the same query.
 func TestHandleVRAMCalculator_MeasuredSource_ExactUIFlags(t *testing.T) {
 	setupTestLogStore(t)
+	mockGPUUUID(t, "test-gpu-uuid")
 	root := setTestRoot(t, "vram-calc-exact-ui-")
 
 	storeDir := filepath.Join(root, "config")
@@ -1141,6 +1155,7 @@ func TestHandleVRAMCalculator_MeasuredSource_ExactUIFlags(t *testing.T) {
 // used by the calculator.
 func TestRecordMeasuredVRAMPeak_FailedJobDoesNotPoisonRepresentativeValue(t *testing.T) {
 	setupTestLogStore(t)
+	mockGPUUUID(t, "test-gpu-uuid")
 	root := setTestRoot(t, "vram-failed-no-poison-")
 
 	storeDir := filepath.Join(root, "config")
@@ -1193,5 +1208,68 @@ func TestRecordMeasuredVRAMPeak_FailedJobDoesNotPoisonRepresentativeValue(t *tes
 	}
 	if measuredVRAMValue(rec) != 10582 {
 		t.Errorf("representative value = %d, want 10582", measuredVRAMValue(rec))
+	}
+}
+
+// TestFindMeasuredVRAMPeakInStore_ExactOnly verifies the core store lookup
+// rules introduced by the VRAM fallback fix:
+//   1. A model-level wildcard entry is never used for fits.
+//   2. An exact measurement from a different GPU is never used.
+//   3. An exact measurement from the current GPU is returned.
+func TestFindMeasuredVRAMPeakInStore_ExactOnly(t *testing.T) {
+	setupTestLogStore(t)
+	mockGPUUUID(t, "current-gpu-uuid")
+	root := setTestRoot(t, "vram-store-exact-only-")
+
+	storeDir := filepath.Join(root, "config")
+	storePath := filepath.Join(storeDir, vramMeasuredFileName)
+	if err := os.MkdirAll(storeDir, 0o755); err != nil {
+		t.Fatalf("failed to create config dir: %v", err)
+	}
+	resetVRAMMeasuredStoreForTests()
+	vramMeasuredStoreInstance = newVRAMMeasuredStore(storePath)
+
+	cfg := VRAMConfig{
+		SegmentSize: 2048,
+		ChunkSize:   0,
+		BatchSize:   1,
+		NumOverlap:  8,
+	}
+	captured := vramFlagsCaptured(cfg, "vocal")
+
+	// Model-level wildcard for the current GPU (must be ignored).
+	wildcardKey := vramMeasuredKey("BS_Roformer_Viperx", "vocal", "cuda", VRAMConfig{}, nil)
+	getVRAMMeasuredStore().record(wildcardKey, 14593, 5)
+
+	// Exact measurement for a different GPU (must be ignored).
+	otherGPUKey := vramMeasuredKeyWithGPU("BS_Roformer_Viperx", "vocal", "cuda", "other-gpu-uuid", cfg, captured)
+	getVRAMMeasuredStore().record(otherGPUKey, 5523, 3)
+
+	// Exact measurement for the current GPU (must be used).
+	currentGPUKey := vramMeasuredKey("BS_Roformer_Viperx", "vocal", "cuda", cfg, captured)
+	getVRAMMeasuredStore().record(currentGPUKey, 5524, 7)
+
+	if err := getVRAMMeasuredStore().save(); err != nil {
+		t.Fatalf("save failed: %v", err)
+	}
+
+	rec, ok, _ := findMeasuredVRAMPeakInStore("BS_Roformer_Viperx", "cuda", cfg)
+	if !ok {
+		t.Fatal("expected an exact match for the current GPU")
+	}
+	if measuredVRAMValue(rec) != 5524 {
+		t.Errorf("representative value = %d, want 5524", measuredVRAMValue(rec))
+	}
+
+	// With no exact current-GPU measurement, the lookup must fail even though
+	// a wildcard and a different-GPU measurement exist.
+	cfg2 := VRAMConfig{
+		SegmentSize: 2048,
+		ChunkSize:   0,
+		BatchSize:   2,
+		NumOverlap:  8,
+	}
+	if _, ok2, _ := findMeasuredVRAMPeakInStore("BS_Roformer_Viperx", "cuda", cfg2); ok2 {
+		t.Error("expected no match when only a wildcard and a different-GPU measurement exist")
 	}
 }

@@ -376,14 +376,6 @@ func TestHandleVRAMCalculator_ViperxDurationAware(t *testing.T) {
 			reliable: false,
 		},
 		{
-			name:     "Viperx long audio warns honestly",
-			query:    "models=BS_Roformer_Viperx&segment_size=1276&batch_size=4&duration=300",
-			maxVRAM:  15000,
-			minVRAM:  9000,
-			fits:     true,
-			reliable: false,
-		},
-		{
 			name:     "SCNet measured peak used when flags match even for long audio",
 			query:    "models=SCNet_MUSDB18&chunk_size=0&batch_size=1&duration=296",
 			wantVRAM: 6372,

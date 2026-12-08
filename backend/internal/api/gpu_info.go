@@ -31,16 +31,17 @@ type GPUInfoResponse struct {
 
 // VRAMModelEntry represents one model in the VRAM calculator response.
 type VRAMModelEntry struct {
-	Name           string `json:"name"`
-	Type           string `json:"type"`
-	VRAMMB         int    `json:"vram_mb"`
-	Source         string `json:"source,omitempty"`
-	MeasuredMB     int    `json:"measured_mb,omitempty"`
-	MeasuredN      int    `json:"measured_n,omitempty"`
-	MeasuredTS     string `json:"measured_ts,omitempty"`
-	MeasuredFlags  string `json:"measured_flags,omitempty"`
-	EstimatedMB    int    `json:"estimated_mb,omitempty"`
-	FallbackReason string `json:"fallback_reason,omitempty"`
+	Name            string `json:"name"`
+	Type            string `json:"type"`
+	VRAMMB          int    `json:"vram_mb"`
+	Source          string `json:"source,omitempty"`
+	MeasuredMB      int    `json:"measured_mb,omitempty"`
+	MeasuredN       int    `json:"measured_n,omitempty"`
+	MeasuredTS      string `json:"measured_ts,omitempty"`
+	MeasuredFlags   string `json:"measured_flags,omitempty"`
+	HistoricalMaxMB int    `json:"historical_max_mb,omitempty"`
+	EstimatedMB     int    `json:"estimated_mb,omitempty"`
+	FallbackReason  string `json:"fallback_reason,omitempty"`
 }
 
 // VRAMCalculatorResponse is the response for GET /api/gpu/vram-calculator.
@@ -99,6 +100,8 @@ type measuredVRAMPeak struct {
 	ChunkSize     int // 0 = whole-song / not relevant
 	BatchSize     int // 0 = not relevant
 	DemucsSegment int // seconds for Demucs; measuredParamUnused if not captured
+	Shifts        int // Demucs shifts; 0 = not captured
+	Jobs          int // Demucs parallel jobs; 0 = not captured
 	Duration      int // seconds, 0 = not relevant
 }
 
@@ -150,31 +153,65 @@ func seedMeasuredVRAMPeaks(store *vramMeasuredStore) {
 			},
 			Captured: measuredPeakCapturedFlags(m),
 		}
+		// Normalize measuredParamUnused to a concrete UI value so the seeded
+		// key is valid and matches real calculator queries.
+		seg := m.SegmentSize
+		if seg == measuredParamUnused {
+			seg = 0
+		}
+		demSeg := m.DemucsSegment
+		if demSeg == measuredParamUnused {
+			demSeg = 0
+		}
+		rec.Flags.SegmentSize = seg
+		rec.Flags.NumOverlap = 0
+		rec.Flags.DemucsSegment = demSeg
+		rec.Flags.Shifts = m.Shifts
+		rec.Flags.Jobs = m.Jobs
 		key := vramMeasuredKey(m.ModelName, m.StepType, "cuda", VRAMConfig{
-			SegmentSize:   m.SegmentSize,
+			SegmentSize:   seg,
 			ChunkSize:     m.ChunkSize,
 			BatchSize:     m.BatchSize,
-			DemucsSegment: m.DemucsSegment,
+			DemucsSegment: demSeg,
+			NumOverlap:    0,
+			Shifts:        m.Shifts,
+			Jobs:          m.Jobs,
 		}, rec.Captured)
 		store.recordMeasured(key, rec)
 	}
 }
 
 // measuredPeakCapturedFlags derives which flags were captured for a built-in
-// measured peak, mirroring the wildcard semantics of measuredParamUnused.
+// measured peak. It must match vramFlagsCaptured for the same step type so
+// seeded measurements use the same key shape as real calculator queries.
 func measuredPeakCapturedFlags(m measuredVRAMPeak) map[string]bool {
 	captured := make(map[string]bool)
-	if m.SegmentSize != measuredParamUnused {
-		captured[vramFlagSegmentSize] = true
-	}
-	if m.ChunkSize > 0 || (strings.ToLower(m.StepType) == "scnet" && m.ChunkSize == 0) {
+	stepType := strings.ToLower(m.StepType)
+	switch stepType {
+	case "vocal", "roformer":
+		if m.SegmentSize != measuredParamUnused {
+			captured[vramFlagSegmentSize] = true
+		}
+		captured[vramFlagNumOverlap] = true
 		captured[vramFlagChunkSize] = true
-	}
-	if m.BatchSize > 0 {
 		captured[vramFlagBatchSize] = true
-	}
-	if m.DemucsSegment != measuredParamUnused {
-		captured[vramFlagDemucsSegment] = true
+	case "mdx", "mdxnet":
+		if m.SegmentSize != measuredParamUnused {
+			captured[vramFlagSegmentSize] = true
+		}
+		captured[vramFlagNumOverlap] = true
+		captured[vramFlagBatchSize] = true
+	case "scnet":
+		captured[vramFlagSegmentSize] = true
+		captured[vramFlagNumOverlap] = true
+		captured[vramFlagChunkSize] = true
+		captured[vramFlagBatchSize] = true
+	case "demucs":
+		if m.DemucsSegment != measuredParamUnused {
+			captured[vramFlagDemucsSegment] = true
+		}
+		captured[vramFlagShifts] = true
+		captured[vramFlagJobs] = true
 	}
 	return captured
 }
@@ -596,6 +633,44 @@ var hostMemoryProvider = getHostMemoryInfo
 // implementation.
 var gpuInfoProvider = getGPUInfo
 
+// gpuUUIDProvider is the function used to obtain the GPU UUID. Tests can
+// substitute a mock implementation so keys stay deterministic regardless of
+// the host GPU.
+var gpuUUIDProvider func() string
+
+// getGPUUUID returns the UUID of the first available GPU via nvidia-smi, or
+// "unknown" when no GPU is present or the query fails.
+func getGPUUUID() string {
+	if gpuUUIDProvider != nil {
+		return gpuUUIDProvider()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "nvidia-smi", "--query-gpu=uuid,name", "--format=csv,noheader")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "unknown"
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, ",", 2)
+		if len(parts) == 0 {
+			continue
+		}
+		uuid := strings.TrimSpace(parts[0])
+		if uuid != "" {
+			return uuid
+		}
+	}
+	return "unknown"
+}
+
 // getGPUInfo queries GPU details. It prefers nvidia-smi because the onda
 // container has torch without CUDA. If nvidia-smi is unavailable it returns an
 // explicit failure with no fabricated VRAM numbers.
@@ -610,6 +685,7 @@ func getGPUInfo() GPUInfoResponse {
 		Runtime: "unknown",
 	}
 }
+
 
 // handleGPUInfo serves GET /api/gpu/info with GPU details from PyTorch.
 func (s *Server) handleGPUInfo(w http.ResponseWriter, r *http.Request) {
@@ -938,34 +1014,35 @@ func (s *Server) handleVRAMCalculator(w http.ResponseWriter, r *http.Request) {
 		modelName = strings.TrimSpace(modelName)
 		modelType := classifyModelType(modelName)
 
-		// Prefer a real measurement when one matches; fall back to the
-		// analytical estimator so the UI still shows a number that reacts to
-		// slider changes. The response always exposes source and, when
-		// estimated, a human-readable fallback reason.
+		// Prefer a real measurement only when it matches exactly (same model,
+		// step, device, GPU UUID and captured flags). Otherwise fall back to
+		// the analytical estimator so the UI still shows a number that reacts
+		// to slider changes. The model-level wildcard is kept as historical_max_mb
+		// for information but never influences fits.
 		estimatedMB := estimateVRAMMB(modelName, segmentSize, chunkSize, batchSize, demucsSegment, duration)
-		measuredRec, hasMeasured, matchLevel := findMeasuredVRAMPeakInStore(modelName, device, cfg)
-		stepType := vramStepTypeForModel(modelName)
-		prefix := vramMeasuredKey(modelName, stepType, device, VRAMConfig{}, nil)
+		measuredRec, hasMeasured, _ := findMeasuredVRAMPeakInStore(modelName, device, cfg)
+		historicalRec, hasHistorical := findHistoricalMaxVRAMInStore(modelName, device)
+
 		var vramMB int
 		var source string
 		var fallbackReason string
 		var measuredFlags string
+		var historicalMaxMB int
 		if hasMeasured && measuredRec.N > 0 {
 			vramMB = measuredVRAMValue(measuredRec)
 			source = "measured"
-			if matchLevel == vramMeasuredMatchModel {
-				measuredFlags = "a nivel modelo"
-			} else {
-				measuredFlags = formatVRAMMeasuredFlags(measuredRec)
-			}
+			measuredFlags = formatVRAMMeasuredFlags(measuredRec)
 		} else {
 			vramMB = estimatedMB
 			source = "estimated"
-			if !getVRAMMeasuredStore().hasKey(prefix) {
-				fallbackReason = "no hay medición para este modelo y dispositivo"
+			if hasHistorical {
+				fallbackReason = "no hay medición exacta para estas flags en esta GPU"
 			} else {
-				fallbackReason = "no hay medición para estas flags"
+				fallbackReason = "no hay medición para este modelo y dispositivo"
 			}
+		}
+		if hasHistorical {
+			historicalMaxMB = measuredVRAMValue(historicalRec)
 		}
 
 		if ok, w := vramEstimateReliable(modelType, cfg); !ok {
@@ -976,13 +1053,14 @@ func (s *Server) handleVRAMCalculator(w http.ResponseWriter, r *http.Request) {
 		}
 
 		entry := VRAMModelEntry{
-			Name:           modelName,
-			Type:           modelType,
-			VRAMMB:         vramMB,
-			Source:         source,
-			EstimatedMB:    estimatedMB,
-			FallbackReason: fallbackReason,
-			MeasuredFlags:  measuredFlags,
+			Name:            modelName,
+			Type:            modelType,
+			VRAMMB:          vramMB,
+			Source:          source,
+			EstimatedMB:     estimatedMB,
+			FallbackReason:  fallbackReason,
+			MeasuredFlags:   measuredFlags,
+			HistoricalMaxMB: historicalMaxMB,
 		}
 		if hasMeasured && measuredRec.N > 0 {
 			entry.MeasuredMB = measuredVRAMValue(measuredRec)
