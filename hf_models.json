@@ -2344,6 +2344,20 @@
           "size_mb": 121.2
         }
       ]
+    },
+    "PolarFormer": {
+      "parent": "models",
+      "repo": "bgkb/bs_polarformer",
+      "target_dir": "VR_Models/BS_PolarFormer",
+      "models": [
+        {
+          "name": "BS_PolarFormer",
+          "filename": "bs_polarformer_fp16.onnx",
+          "hf_path": "bs_polarformer_fp16.onnx",
+          "size_mb": 103.3,
+          "extra_files": ["model_bs_polarformer_float16.yaml"]
+        }
+      ]
     }
   }
 }
