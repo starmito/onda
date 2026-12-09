@@ -271,6 +271,7 @@ func NewServer(addr string) *http.Server {
 	// Migrate legacy UVR JSON configs to the new YAML schema once, idempotently.
 	migrateLegacyModelConfigs()
 	s.mux.HandleFunc("/api/health", s.handleHealth)
+	s.mux.HandleFunc("GET /api/whatsnew", s.handleWhatsNew)
 	s.mux.HandleFunc("GET /api/queue/status", s.handleQueueStatus)
 	s.mux.HandleFunc("GET /api/processes/status", s.handleProcessStatus)
 	s.mux.HandleFunc("DELETE /api/queue", s.handleQueueClear)
