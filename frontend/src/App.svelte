@@ -12,10 +12,12 @@
   import ExportPage from './lib/ExportPage.svelte';
   import HelpPage from './lib/HelpPage.svelte';
   import PresetsPanel from './lib/PresetsPanel.svelte';
+  import WhatsNewModal from './lib/WhatsNewModal.svelte';
   import type { ResultStem } from './lib/types';
   import { detectStemType } from './lib/types';
-  import { separateAudio, uploadAudio, getQueueStatus, getResults, getInputs, deleteInput, getHealth, getGpuInfo, getPresets, getDefaultPreset, clearQueue, cancelQueue, loadUISettings, type InputEntry, type ResultsGroup } from './lib/api';
+  import { separateAudio, uploadAudio, getQueueStatus, getResults, getInputs, deleteInput, getHealth, getGpuInfo, getPresets, getDefaultPreset, clearQueue, cancelQueue, loadUISettings, getWhatsNew, type InputEntry, type ResultsGroup, type WhatsNewResponse } from './lib/api';
   import type { QueueJob } from './lib/api';
+  import { shouldShowWhatsNew, dismissWhatsNewUntilNextVersion } from './lib/whatsnew';
   import { deriveQueueFileStatus, resolveOutputGroupName, songNameForQueueFile } from './lib/queueState';
   import { decideCompletion, hasActiveJob } from './lib/queueCompletion';
   import { formatEta } from './lib/time';
@@ -112,6 +114,14 @@
   let gpuUsableByTorch = $state(true);
   let gpuDriverOk = $state(false);
   let cpuWarningDismissed = $state(false);
+
+  // ---- Aviso de novedades (por dispositivo) ----
+  let whatsNew = $state<WhatsNewResponse | null>(null);
+  let showWhatsNew = $state(false);
+
+  function isDevVersion(v: string | undefined | null): boolean {
+    return !!v && /-dev$/.test(v.trim());
+  }
 
   // Toast
   let toastMessage = $state('');
@@ -388,6 +398,18 @@
         }
       })
       .catch(() => {}); // silent fail
+
+    // ── Load "what's new" notes for this version (per-device, localStorage) ──
+    getWhatsNew()
+      .then((n) => {
+        if (!n?.sections?.length) return;
+        if (isDevVersion(healthVersion) || isDevVersion(appVersion) || isDevVersion(n.version)) return;
+        if (shouldShowWhatsNew(n.version)) {
+          whatsNew = n;
+          showWhatsNew = true;
+        }
+      })
+      .catch(() => {}); // never block startup
 
     // ── Distinguish "GPU visible to nvidia-smi" vs "GPU usable by torch" ──
     getGpuInfo()
@@ -1167,6 +1189,19 @@
     {#if errorLogDetail}
       <pre class="error-log-detail">{errorLogDetail}</pre>
     {/if}
+  {/if}
+
+  {#if showWhatsNew && whatsNew}
+    <WhatsNewModal
+      version={whatsNew.version}
+      date={whatsNew.date}
+      sections={whatsNew.sections}
+      onClose={() => { showWhatsNew = false; }}
+      onDismiss={() => {
+        dismissWhatsNewUntilNextVersion(whatsNew!.version);
+        showWhatsNew = false;
+      }}
+    />
   {/if}
 </main>
 

@@ -195,6 +195,25 @@ export async function getHealth(): Promise<HealthResponse> {
   }
 }
 
+export interface WhatsNewSection {
+  title: string;
+  items: string[];
+}
+
+export interface WhatsNewResponse {
+  version: string;
+  date?: string;
+  sections: WhatsNewSection[];
+}
+
+export async function getWhatsNew(): Promise<WhatsNewResponse> {
+  const res = await fetch(`${API_BASE}/api/whatsnew`);
+  if (!res.ok) {
+    throw new Error(`WhatsNew request failed with status ${res.status}: ${res.statusText}`);
+  }
+  return (await res.json()) as WhatsNewResponse;
+}
+
 export async function separateAudio(opts: SeparateOptions): Promise<SeparateResponse> {
   try {
     const body: Record<string, any> = {
