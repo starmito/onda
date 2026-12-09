@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { suppressWhatsNew } from './support/whatsnew';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.join(__dirname, 'fixtures');
@@ -83,6 +84,7 @@ test.beforeEach(async ({ page }) => {
   removeBankArtifacts(TWO_A);
   removeBankArtifacts(TWO_B);
   page.on('dialog', (dialog) => dialog.accept());
+  await suppressWhatsNew(page);
   await page.goto('/');
   await expect(page.locator('#pipeline-dropzone-input')).toBeAttached();
 });
