@@ -497,6 +497,9 @@ export interface QueueJob {
   ran_on_cpu?: boolean;
   current_model?: string;
   current_flags?: string;
+  blocked_reason?: string;
+  blocked_reason_msg?: string;
+  blocked_retries?: number;
   error?: string;
   failure_details?: FailureDetails;
   files?: { name: string; path: string }[];

@@ -3,6 +3,7 @@
   import ProgressPanel from './ProgressPanel.svelte';
   import VramLaunchInfo from './VramLaunchInfo.svelte';
   import { validateExecutePreset } from './executeValidation';
+  import { blockedRetryMessage } from './queueRetryText';
   import { uploadAudio, clearQueue, separateAudio, cancelQueue, getProcessesStatus, deleteQueueSong } from './api';
   import type { ProcessStatus, QueueJob, PipelineStep } from './api';
   import { IconUpload, IconCheck, IconClose, IconPlay, IconSquare, IconBan } from './icons';
@@ -60,6 +61,7 @@
   // ---- Real-time process / VRAM status ----
   let processStatus = $state<ProcessStatus | null>(null);
   let blockedMsg = $state<string | null>(null);
+  let blockedRetries = $state(0);
   let vramDismissed = $state(false);
 
   // ---- Per-step progress derived from the active backend job ----
@@ -94,11 +96,14 @@
       processStatus = status;
       if (status.blocked && status.blocked.length > 0) {
         blockedMsg = status.blocked[0].message;
+        blockedRetries = 0;
       } else if (status.queue_jobs && status.queue_jobs.some((j: any) => j.status === 'blocked_no_gpu')) {
         const job = status.queue_jobs.find((j: any) => j.status === 'blocked_no_gpu');
         blockedMsg = job.blocked_reason_msg || job.blocked_reason || 'Memoria GPU insuficiente';
+        blockedRetries = job.blocked_retries ?? 0;
       } else {
         blockedMsg = null;
+        blockedRetries = 0;
       }
     } catch {
       // Silently ignore polling errors so the UI keeps working
@@ -109,6 +114,7 @@
     const hasUnfinishedJobs = queueJobs.some(j => j.status !== 'done' && j.status !== 'error');
     if (!hasUnfinishedJobs) {
       blockedMsg = null;
+      blockedRetries = 0;
       processStatus = null;
       return;
     }
@@ -539,7 +545,7 @@
         <button class="vram-modal-close" onclick={() => vramDismissed = true} aria-label="Cerrar aviso">{@html IconClose}</button>
       </div>
       <p class="vram-modal-reason">{blockedMsg}</p>
-      <p class="vram-modal-info">Si no haces nada, la tarea se cancelará automáticamente a los 120 segundos.</p>
+      <p class="vram-modal-info">{blockedRetryMessage(blockedRetries)}</p>
       <div class="vram-modal-actions">
         <button class="btn-stop" onclick={handleCancel}>Detener</button>
         <button class="btn-force" onclick={handleForce}>Continuar de todos modos</button>
