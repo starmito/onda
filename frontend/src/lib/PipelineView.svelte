@@ -94,13 +94,13 @@
     try {
       const status = await getProcessesStatus();
       processStatus = status;
+      const blockedJob = status.queue_jobs?.find((j: any) => j.status === 'blocked_no_gpu');
       if (status.blocked && status.blocked.length > 0) {
         blockedMsg = status.blocked[0].message;
-        blockedRetries = 0;
-      } else if (status.queue_jobs && status.queue_jobs.some((j: any) => j.status === 'blocked_no_gpu')) {
-        const job = status.queue_jobs.find((j: any) => j.status === 'blocked_no_gpu');
-        blockedMsg = job.blocked_reason_msg || job.blocked_reason || 'Memoria GPU insuficiente';
-        blockedRetries = job.blocked_retries ?? 0;
+        blockedRetries = blockedJob?.blocked_retries ?? 0;
+      } else if (blockedJob) {
+        blockedMsg = blockedJob.blocked_reason_msg || blockedJob.blocked_reason || 'Memoria GPU insuficiente';
+        blockedRetries = blockedJob.blocked_retries ?? 0;
       } else {
         blockedMsg = null;
         blockedRetries = 0;
