@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +30,24 @@ func fakeAudioWav(t *testing.T, path string, seconds int) {
 	cmd := exec.Command("ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", fmt.Sprintf("%d", seconds), "-acodec", "pcm_s16le", path)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("failed to create fake audio: %v: %s", err, string(out))
+	}
+}
+
+func TestJobStateJSON_ExposesBlockedRetries(t *testing.T) {
+	withRetries, err := json.Marshal(JobState{Song: "s", Status: "blocked_no_gpu", BlockedRetries: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(withRetries), `"blocked_retries":2`) {
+		t.Fatalf("expected blocked_retries in JSON, got %s", withRetries)
+	}
+
+	withoutRetries, err := json.Marshal(JobState{Song: "s", Status: "waiting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(withoutRetries), "blocked_retries") {
+		t.Fatalf("expected blocked_retries omitted when zero, got %s", withoutRetries)
 	}
 }
 
