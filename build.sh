@@ -73,6 +73,14 @@ check_version_files() {
     return $fail
 }
 
+# ── Require a CHANGELOG entry for the release version ────────────────────────
+check_changelog() {
+    if ! bash "$ROOT/tools/check-changelog.sh"; then
+        echo "ERROR: CHANGELOG.md is missing the release section." >&2
+        exit 1
+    fi
+}
+
 # ── Write a file only if it would change (keeps mtime/idempotent) ────────────
 _write_if_changed() {
     local file="$1"
@@ -117,6 +125,7 @@ native_build() {
         echo "ERROR: version files do not match VERSION. Run '$0 --write-version' to regenerate." >&2
         exit 1
     fi
+    check_changelog
     print_versions
 
     # Backend Go
@@ -157,6 +166,7 @@ docker_build() {
         echo "ERROR: version files do not match VERSION. Run '$0 --write-version' to regenerate." >&2
         exit 1
     fi
+    check_changelog
     print_versions
 
     # docker compose will use the ARG values passed below.

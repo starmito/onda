@@ -138,6 +138,9 @@ RUN chmod +x /entrypoint.sh
 COPY VERSION /VERSION
 RUN mkdir -p /usr/share/nginx/html && cp /VERSION /usr/share/nginx/html/VERSION
 
+# Notas de la version para el aviso de novedades
+COPY CHANGELOG.md /app/CHANGELOG.md
+
 # UVR model catalog
 COPY uvr_models.json /app/uvr_models.json
 COPY hf_models.json /app/hf_models.json
