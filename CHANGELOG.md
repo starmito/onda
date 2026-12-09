@@ -2,6 +2,25 @@
 
 ## [v3.5.19] - 2026-12-08
 
+### Novedades
+
+- **Desde la 3.5.17: separación en 6 stems.** Nuevo modelo BS-Roformer SW 6-stem (voz, batería,
+  bajo, guitarra, piano y otros), descargable desde el catálogo.
+- **Cola más fiable.** Si la GPU no tiene VRAM suficiente, el trabajo espera y se reintenta; cuando
+  la memoria se libera, continúa solo. Borrar una canción desde la cola elimina también su archivo
+  de entrada.
+- **Medición real de VRAM.** El botón «Probar» mide el consumo real del modelo con tus ajustes y
+  avisa si no cabe en la tarjeta. Las medidas se guardan por GPU y configuración, y el indicador de
+  prueba ya no se queda colgado.
+- **Interfaz.** Iconos Lucide en toda la app, icono y favicon propios, manifest PWA y la página
+  declara español para que el navegador no ofrezca traducirla.
+- **PolarFormer ONNX.** Disponible para descargar manualmente desde el catálogo, sin importarlo
+  automáticamente. Se retiró el modelo `.ckpt` equivocado.
+- **Motor Roformer actualizado** (ZFTurbo) y corrección de las dimensiones de MelBand.
+- **Pruebas.** Banco de pruebas independiente en el puerto 3001 y pruebas E2E reales desde la
+  interfaz.
+- **Build más rápido.** Caché de Docker, npm y pip; el banco de pruebas reutiliza la caché.
+
 ### Added
 - **E2E real desde la interfaz**: Playwright recorre UI -> API -> disco -> UI; el borrado desde la cola se prueba con clics y `confirm`, no con `curl`.
 - **Catalogo PolarFormer ONNX**: se ofrece `bgkb/bs_polarformer` (`bs_polarformer_fp16.onnx` + YAML) para descarga manual, sin autoimportar y sin descarga automatica.
