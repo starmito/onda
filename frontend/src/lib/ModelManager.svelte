@@ -486,6 +486,7 @@
       <div><!-- spacer --></div>
     </div>
     <div class="fullscreen-body">
+      <div class="settings-page">
       <!-- Type tabs -->
       <div class="type-tabs" role="tablist" aria-label="Tipo de modelo">
         {#each categories as cat}
@@ -675,6 +676,7 @@
           {feedback}
         </div>
       {/if}
+      </div>
     </div>
   </div>
 {/if}
@@ -721,11 +723,6 @@
   .fullscreen-body {
     flex: 1;
     overflow-y: auto;
-    padding: 1.5rem;
-    max-width: min(100%, 70rem);
-    margin: 0 auto;
-    width: 100%;
-    box-sizing: border-box;
   }
 
   @keyframes fadeIn {

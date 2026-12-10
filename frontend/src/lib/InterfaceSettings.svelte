@@ -166,7 +166,7 @@
   }
 </script>
 
-<div class="interface-settings">
+<div class="settings-page">
   <!-- Accent color picker -->
   <div class="setting-group">
     <h3 class="group-title">Color de acento</h3>
@@ -233,32 +233,6 @@
 </div>
 
 <style>
-  .interface-settings {
-    padding: 1.5rem;
-    display: flex;
-    flex-direction: column;
-    gap: 2rem;
-  }
-
-  .setting-group {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-
-  .group-title {
-    margin: 0;
-    font-size: 1rem;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .group-desc {
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--text-secondary);
-  }
-
   /* Color picker grid */
   .color-grid {
     display: flex;

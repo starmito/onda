@@ -182,7 +182,7 @@
         <PipelineEditor show={true} onclose={noop} onpresetschange={onpresetschange || noop} />
       </div>
     {:else if subtab === 'logs'}
-      <div class="logs-container">
+      <div class="logs-container settings-page">
         <div class="logs-header">
           <div class="log-tabs">
             <button class="log-tab" class:active={logTab === 'events'} onclick={() => logTab = 'events'}>Eventos</button>
@@ -386,6 +386,7 @@
     flex: 1;
     display: flex;
     flex-direction: column;
+    gap: 0;
     min-height: 0;
   }
 

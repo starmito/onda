@@ -286,7 +286,7 @@
   });
 </script>
 
-<div class="storage-panel">
+<div class="storage-panel settings-page">
   <div class="storage-header">
     <h2>{@html IconFolder} Almacenamiento</h2>
     <button class="btn-refresh" onclick={() => { loadUsage(); loadConfig(); }} disabled={loading || configLoading} title="Refrescar">
@@ -652,7 +652,6 @@
 
 <style>
   .storage-panel {
-    padding: 20px;
     color: var(--text-primary);
   }
 
@@ -660,24 +659,23 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 16px;
   }
 
   .storage-header h2 {
     margin: 0;
-    font-size: 18px;
+    font-size: 1rem;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 0.5rem;
   }
 
   .storage-section {
-    margin-bottom: 28px;
+    margin-bottom: 0;
   }
 
   .storage-section h3 {
-    margin: 0 0 12px;
-    font-size: 15px;
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
     color: var(--text-primary);
   }
 
@@ -878,8 +876,8 @@
   }
 
   .storage-actions h3 {
-    margin: 0 0 12px;
-    font-size: 15px;
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
   }
 
   .storage-buttons {

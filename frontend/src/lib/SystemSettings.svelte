@@ -60,7 +60,7 @@
   }
 </script>
 
-<div class="system-settings">
+<div class="settings-page">
   <div class="setting-group">
     <h3 class="group-title">Margen de seguridad de VRAM</h3>
     <p class="group-desc">
@@ -121,32 +121,6 @@
 </div>
 
 <style>
-  .system-settings {
-    padding: 1.5rem;
-    display: flex;
-    flex-direction: column;
-    gap: 2rem;
-  }
-
-  .setting-group {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-
-  .group-title {
-    margin: 0;
-    font-size: 1rem;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .group-desc {
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--text-secondary);
-  }
-
   .slider-row {
     display: flex;
     align-items: center;
