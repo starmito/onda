@@ -6,6 +6,10 @@
 
 <!-- Escribe aquí, en cristiano, lo que verá el usuario en el aviso. -->
 
+### Añadido
+
+- ui: Escalado real por tramos y workbench en dos columnas <!-- c:639318c -->
+
 ### Interno
 
 - release: PATCH por defecto; MINOR y MAJOR los decide Adri <!-- c:1c7f49b -->
