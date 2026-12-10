@@ -6,10 +6,6 @@
 
 <!-- Escribe aquí, en cristiano, lo que verá el usuario en el aviso. -->
 
-### Interno
-
-- changelog: Genera las novedades desde los commits y las exige antes de publicar <!-- c:169699d -->
-
 ## [v3.5.20] - 2026-12-10
 
 ### Novedades
