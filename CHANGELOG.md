@@ -1,5 +1,24 @@
 # Changelog
 
+## [v3.5.20] - 2026-12-10
+
+### Novedades
+
+- **Aviso de novedades.** La primera vez que cada dispositivo entra en una versión nueva, Onda enseña qué ha cambiado. Se puede cerrar o silenciar hasta la próxima actualización, y el texto sale del propio CHANGELOG: no hay notas copiadas a mano.
+- **La cola avisa cuando algo falla.** Las canciones que se quedan en error se ven como tal en la cola, en vez de parecer que siguen trabajando.
+- **Reintentos por falta de VRAM, explicados.** Si un trabajo no cabe en la tarjeta, la cola muestra cuántos reintentos lleva y por qué está esperando.
+
+### Added
+- **API `/api/whatsnew`**: devuelve las novedades de la versión en marcha leyendo el `CHANGELOG.md` de la imagen; si la versión no tiene sección, responde con error descriptivo en vez de inventar contenido.
+- **API cola**: el estado expone `blocked_retries`.
+- **Frontend**: modal de novedades por dispositivo (clave `onda.whatsnew.dismissed` en `localStorage`), con casilla «No volver a mostrar hasta la próxima actualización».
+- **Pruebas**: E2E del aviso en dos dispositivos y del auto-fallo por VRAM con 3 reintentos; unitarios de `queueState` y `queueRetryText`.
+
+### Fixed
+- La fila de la cola refleja el estado `error` (antes podía parecer activa).
+- El contador de reintentos se lee también desde el aviso de bloqueo.
+- El modal explica los reintentos por VRAM en vez de mostrarlos sin contexto.
+
 ## [v3.5.19] - 2026-12-08
 
 ### Novedades
