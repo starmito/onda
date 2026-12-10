@@ -120,8 +120,8 @@ type JobState struct {
 	BlockedReasonMsg string      `json:"blocked_reason_msg,omitempty"`
 	StartedAt        time.Time   `json:"started_at,omitempty"`
 	// BlockedRetries counts how many times a blocked_no_gpu job has been
-	// requeued for retry. Not exposed in the API response.
-	BlockedRetries int `json:"-"`
+	// requeued for retry. It is exposed so the UI can show the attempt number.
+	BlockedRetries int `json:"blocked_retries,omitempty"`
 	// VRAMRequired is the peak VRAM requirement in MiB (including safety
 	// margin) computed when the job is enqueued. It lets the worker validate
 	// the whole queue with a single GPU scan without reconstructing the

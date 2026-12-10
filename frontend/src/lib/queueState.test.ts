@@ -186,6 +186,23 @@ describe('deriveQueueFileStatus', () => {
     expect(update.status).toBe('waiting');
     expect(update.progress).toBe(0);
   });
+
+  it('marks error when the job failed and there are no stems', () => {
+    const qf = makeQueueFile('fallida.wav');
+    const jobs: QueueJob[] = [{ song: 'fallida', status: 'error', progress: 0, error: 'boom' }];
+    expect(deriveQueueFileStatus(qf, [], jobs)).toMatchObject({
+      status: 'error',
+      checked: false,
+      progress: 0,
+    });
+  });
+
+  it('prefers done when an error job left valid stems on disk', () => {
+    const qf = makeQueueFile('con-stems.wav');
+    const groups = [makeGroup('con-stems', ['vocals.wav'])];
+    const jobs: QueueJob[] = [{ song: 'con-stems', status: 'error', progress: 0 }];
+    expect(deriveQueueFileStatus(qf, groups, jobs).status).toBe('done');
+  });
 });
 
 describe('songNameForQueueFile', () => {

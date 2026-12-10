@@ -63,6 +63,13 @@ export function deriveQueueFileStatus(
     };
   }
 
+  // Un job terminado en error no debe parecer "waiting": si no dejó stems
+  // válidos en disco, la fila muestra el error. Si los dejó, el disco manda
+  // y la fila se marca done.
+  if (job?.status === 'error' && !isSongDoneOnDisk(song, groups)) {
+    return { status: 'error', checked: getDefaultChecked('error'), progress: 0 };
+  }
+
   if (isSongDoneOnDisk(song, groups)) {
     return { status: 'done', checked: getDefaultChecked('done'), progress: 100 };
   }
