@@ -78,8 +78,8 @@ saca edición nueva (versión) hasta que Adri lo diga**. Los cocineros (producci
 | **Manita** | preparar encargos, verificación independiente en el banco (:3001), contenedores por Arcane, **sincronizar GitHub** (`main` y tags) cuando Adri lo autoriza, vigilar que no haya desfase | no decide versiones ni publica |
 | **Adri** | decidir **qué se publica y cuándo** · autorizar el pase a producción | — |
 
-**Al publicar (semver):** arreglo → PATCH (v3.5.17 → v3.5.18) · mejora → MINOR (v3.5.17 → v3.6.0) · ruptura → MAJOR (v4.0.0).
-En caso de duda entre X e Y, **preguntar a Adri**.
+**Al publicar (semver):** por defecto **PATCH** (`v3.5.19 → v3.5.20`), tanto para arreglos como para cambios pequeños.
+**MINOR y MAJOR los decide Adri**; nadie más los elige por su cuenta.
 
 ## Contexto del proyecto
 
