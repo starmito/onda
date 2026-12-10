@@ -18,7 +18,7 @@
   import { separateAudio, uploadAudio, getQueueStatus, getResults, getInputs, deleteInput, getHealth, getGpuInfo, getPresets, getDefaultPreset, clearQueue, cancelQueue, loadUISettings, getWhatsNew, type InputEntry, type ResultsGroup, type WhatsNewResponse } from './lib/api';
   import type { QueueJob } from './lib/api';
   import { shouldShowWhatsNew, dismissWhatsNewUntilNextVersion } from './lib/whatsnew';
-  import { deriveQueueFileStatus, resolveOutputGroupName, songNameForQueueFile } from './lib/queueState';
+  import { deriveQueueFileStatus, resolveOutputGroupName, songNameForQueueFile, classifyQueueSelection, mergeQueueInputs, sameSongName } from './lib/queueState';
   import { decideCompletion, hasActiveJob } from './lib/queueCompletion';
   import { formatEta } from './lib/time';
   import { IconOnda, IconStar, IconVoiceRemove, IconSeparate, IconInstruments, IconUser, IconSquare, IconZap, IconTriangleAlert, IconClose } from './lib/icons';
@@ -211,29 +211,11 @@
   function mergeDiskInputs(inputs: InputEntry[]) {
     if (inputs.length === 0) return;
 
-    const byPath = new Set(queueFiles.map(q => q.path).filter(Boolean));
-    const uploadingNames = new Set(
-      queueFiles.filter(q => q.status === 'uploading' && !q.path).map(q => q.file.name),
-    );
-
-    const newQueueFiles: QueueFile[] = [];
-    for (const input of inputs) {
-      if (byPath.has(input.path)) continue;
-      // Avoid adding a server file that matches an in-progress local upload
-      if (uploadingNames.has(input.name)) continue;
-      newQueueFiles.push({
-        file: new File([], input.name),
-        id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}-${input.name}`,
-        status: 'waiting',
-        checked: getDefaultChecked('waiting'),
-        userTouched: false,
-        path: input.path,
-      });
-    }
-
-    if (newQueueFiles.length > 0) {
-      queueFiles = [...queueFiles, ...newQueueFiles];
-      console.log('Merged', newQueueFiles.length, 'inputs from disk');
+    const merged = mergeQueueInputs(queueFiles, inputs);
+    if (merged !== queueFiles) {
+      const added = merged.length - queueFiles.length;
+      queueFiles = merged;
+      if (added > 0) console.log('Merged', added, 'inputs from disk');
     }
     syncQueueFileStatusFromDisk();
   }
@@ -577,13 +559,21 @@
       // Non-fatal — continue even if clear fails
     }
 
-    const checked = queueFiles.filter((qf) => qf.checked);
-    if (checked.length === 0) {
+    const selection = classifyQueueSelection(queueFiles);
+    if (selection.checked.length === 0) {
       if (queueFiles.length > 0) {
         showToast('Marca al menos un archivo en la cola', 'warning');
       }
       return;
     }
+
+    if (selection.missingPath.length > 0) {
+      const names = selection.missingPath.map(qf => `“${qf.file.name}”`).join(', ');
+      showToast(`La fila ${names} no tiene ruta de fichero. Vuelve a subirla.`, 'error');
+      return;
+    }
+
+    const checked = selection.withPath;
 
     separating = true;
     pipelineStatus = 'running';
@@ -817,7 +807,7 @@
       // Reflect each job state in its queue row, including backend error messages
       queueFiles = queueFiles.map(qf => {
         const qfSong = songNameForQueueFile(qf);
-        const job = jobs.find(j => j.song === qfSong || j.song.startsWith(qfSong));
+        const job = jobs.find(j => sameSongName(j.song, qfSong));
         if (!job) return qf;
         const statusChanged = qf.status !== job.status;
         const checked = statusChanged && !qf.userTouched
@@ -1035,7 +1025,7 @@
     return queueJobs.find(j => {
       // Match by song name (strip extension from qf.file.name)
       const qfSong = qf.file.name.replace(/\.[^.]+$/, '');
-      return j.song === qfSong || j.song.startsWith(qfSong);
+      return sameSongName(j.song, qfSong);
     });
   }
 </script>

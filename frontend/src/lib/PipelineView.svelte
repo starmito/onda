@@ -9,6 +9,7 @@
   import { IconUpload, IconCheck, IconClose, IconPlay, IconSquare, IconBan } from './icons';
   import { getDefaultChecked, withToggledCheck, withToggledAll } from './queueDefaults';
   import type { QueueFile } from './queueDefaults';
+  import { classifyQueueSelection, songNameForQueueFile, sameSongName } from './queueState';
 
   let {
     presetName = '',
@@ -158,12 +159,20 @@
 
     const selected = savedPresets.find(p => p.name === presetName);
     const preset = selected ? selected.name : presetName || '';
-    const filesToForce = queueFiles.filter(qf => qf.checked && qf.path);
+    const selection = classifyQueueSelection(queueFiles);
 
-    if (filesToForce.length === 0) {
+    if (selection.checked.length === 0) {
       showToast('Marca al menos un archivo en la cola', 'error');
       return;
     }
+
+    if (selection.missingPath.length > 0) {
+      const names = selection.missingPath.map(qf => `“${qf.file.name}”`).join(', ');
+      showToast(`La fila ${names} no tiene ruta de fichero. Vuelve a subirla.`, 'error');
+      return;
+    }
+
+    const filesToForce = selection.withPath;
 
     for (const qf of filesToForce) {
       try {
@@ -295,14 +304,9 @@
     }
   }
 
-  function songNameForQueueFile(qf: QueueFile): string {
-    const raw = qf.path?.split('/').pop() || qf.file.name;
-    return raw.replace(/\.[^.]+$/, '');
-  }
-
   function getJobForQueueFile(qf: QueueFile): QueueJob | undefined {
     const song = songNameForQueueFile(qf);
-    return queueJobs.find(j => j.song === song || j.song.startsWith(song));
+    return queueJobs.find(j => sameSongName(j.song, song));
   }
 
   // ---- Execute handler ----
