@@ -8,12 +8,15 @@
 
 ### Añadido
 
+- ui: Cabecera más grande (título, versión y tipo de inferencia) <!-- c:2f42dd4 -->
+- ui: La base tipográfica sube 2 px y escala con el viewport <!-- c:7f18471 -->
 - ui: Pestaña Sistema con los márgenes de VRAM y RAM <!-- c:8c04576 -->
 - api: Margen de VRAM configurable al 10 % por defecto <!-- c:03c317b -->
 - ui: Escalado real por tramos y workbench en dos columnas <!-- c:639318c -->
 
 ### Corregido
 
+- ui: Las pestañas de Ajustes ocupan todo el ancho, como Interfaz <!-- c:5bd9356 -->
 - ui: La cola distingue marcada-sin-ruta, evita duplicados y comparaciones por prefijo <!-- c:3d01a36 -->
 - ui: Sin topes fijos en px en Ayuda, tono, exportacion, log y ajustes <!-- c:7047768 -->
 - ui: Las pantallas de cambio de tono y ajustes usan el ancho disponible <!-- c:9540cf6 -->
