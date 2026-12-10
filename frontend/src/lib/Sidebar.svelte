@@ -144,17 +144,6 @@
 				);
 	}
 
-	/* En pantallas estrechas la barra no puede comerse el contenido:
-	   se queda en iconos y las etiquetas desaparecen. */
-	@media (max-width: 900px) {
-		.sidebar {
-			width: var(--sidebar-w-collapsed);
-		}
-		.sidebar .label-text {
-			display: none;
-		}
-	}
-
 	/* ---------- Botón toggle ---------- */
 	.toggle-btn {
 		display: flex;
@@ -323,5 +312,19 @@
 		color: var(--text-muted);
 		font-size: 10px;
 		cursor: default;
+	}
+
+	/* En pantallas estrechas la barra no puede comerse el contenido:
+	   se queda en iconos y las etiquetas desaparecen. Va al final y con
+	   especificidad suficiente para ganar a .top-item .label-text. */
+	@media (max-width: 900px) {
+		.sidebar {
+			width: var(--sidebar-w-collapsed);
+		}
+		.sidebar .label-text,
+		.sidebar .top-item .label-text,
+		.sidebar .bottom-item .label-text {
+			display: none;
+		}
 	}
 </style>
