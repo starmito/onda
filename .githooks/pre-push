@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# .githooks/pre-push — mantiene el CHANGELOG derivado de los commits convencionales.
+# Activar una vez: git config core.hooksPath .githooks
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+python3 tools/changelog.py --update
+if ! git diff --quiet -- CHANGELOG.md; then
+    git add CHANGELOG.md
+    echo "" >&2
+    echo "CHANGELOG.md actualizado desde los commits y añadido al índice." >&2
+    echo "Revisalo (git diff --cached CHANGELOG.md), commitea y vuelve a empujar." >&2
+    exit 1
+fi

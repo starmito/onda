@@ -59,3 +59,22 @@ def test_check_gitignore(repo_root):
         f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
     )
 
+
+def test_changelog_al_dia(repo_root):
+    """tools/changelog.py --check: todo feat/fix/perf debe estar en CHANGELOG.md."""
+    import sys
+
+    script = os.path.join(repo_root, "tools", "changelog.py")
+    if not os.path.isfile(script):
+        pytest.skip("tools/changelog.py no encontrado")
+
+    result = subprocess.run(
+        [sys.executable, script, "--check"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, (
+        f"changelog.py --check fallo (exit {result.returncode}):\n"
+        f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+    )

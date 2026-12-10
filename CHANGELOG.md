@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Novedades
+
+<!-- Escribe aquí, en cristiano, lo que verá el usuario en el aviso. -->
+
+
 ## [v3.5.20] - 2026-12-10
 
 ### Novedades

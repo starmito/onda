@@ -90,3 +90,18 @@ builds de desarrollo (`-prueba`/`-dev`).
 casilla persistente por dispositivo, otro dispositivo, cambio a `v0.0.0`, respuesta sin
 secciones y contenido. Los specs existentes llaman a `suppressWhatsNew()` para que el modal
 no tape sus clics.
+
+## Cómo se mantiene (automático)
+
+El texto no se copia a mano: se deriva de los commits.
+
+- `python3 tools/changelog.py --update` regenera la sección `[Unreleased]` agrupando los commits
+  convencionales desde el último tag (`feat` → Añadido, `fix` → Corregido, `perf` → Rendimiento,
+  el resto → Interno). Es idempotente y **no toca** `### Novedades`.
+- `.githooks/pre-push` lo ejecuta en cada push y aborta si el CHANGELOG cambió, para que lo revises
+  y lo commitees. Se activa una vez con `git config core.hooksPath .githooks`.
+- `python3 tools/changelog.py --check` falla si algún `feat`/`fix`/`perf` no está reflejado; corre en
+  `tests/unit/test_guards.py`.
+- Al publicar: `python3 tools/changelog.py --release vX.Y.Z` congela `[Unreleased]` con su fecha,
+  quita los marcadores `<!-- c:sha -->` y **exige** que `### Novedades` tenga texto: es lo que ve el usuario.
+- `/api/whatsnew` solo enseña `### Novedades`; el resto de secciones es documentación interna.

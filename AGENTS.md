@@ -66,6 +66,10 @@ saca edición nueva (versión) hasta que Adri lo diga**. Los cocineros (producci
    los cambios se **acumulan**. **Publicar una versión es decisión exclusiva de Adri**; solo entonces se hace:
    subir `VERSION` (+ `onda/_version.py`, `pyproject.toml`, `frontend/package.json`), entrada en `CHANGELOG`,
    tags `onda-vX.Y.Z` + `gui-vX.Y.Z`, push y despliegue a producción (con su OK).
+   El `CHANGELOG` **no se escribe a mano**: `python3 tools/changelog.py --update` lo deriva de los commits
+   (hook `.githooks/pre-push`; activar con `git config core.hooksPath .githooks`). Al publicar,
+   `python3 tools/changelog.py --release vX.Y.Z` congela la sección y exige `### Novedades` escrito:
+   es el texto que ve el usuario en el aviso de novedades.
 4. **Una versión publicada = un tag.** Nunca se crean tags para probar ni para marcar puntos intermedios.
 
 | Quién | Sí hace | No hace |
