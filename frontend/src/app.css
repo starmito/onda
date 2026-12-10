@@ -19,6 +19,8 @@
   --sidebar-w-collapsed: 3.75rem;
   --content-max: 2600px;
   --gutter: clamp(0.75rem, 1.6vw, 2rem);
+  --panel-max: 70rem;
+  --panel-pad: 1.5rem;
 }
 
 @media (min-width: 1600px) { :root { --ui-base: 18px; } }
@@ -33,4 +35,38 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
+}
+
+/* ── Ajustes: contenedor y bloques compartidos ───────────────────────────────
+   Todas las subpestañas de Ajustes usan el mismo contenedor centrado y los
+   mismos bloques que la pestaña Interfaz. Todo en rem para escalar con --ui-base.
+   ─────────────────────────────────────────────────────────────────────────── */
+.settings-page {
+  width: 100%;
+  max-width: var(--panel-max);
+  margin: 0 auto;
+  padding: var(--panel-pad);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+
+.setting-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.group-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.group-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
 }
