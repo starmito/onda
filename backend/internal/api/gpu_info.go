@@ -59,8 +59,12 @@ type VRAMCalculatorResponse struct {
 // defaultVRAMMB is used when a model is not catalogued by estimateVRAMMB.
 const defaultVRAMMB = 2000
 
-// vramHeadroomMargin is the safety margin applied on top of the model estimate.
-const vramHeadroomMargin = 1.20 // +20%
+// vramMarginFactor returns the multiplicative safety margin applied on top of
+// the model estimate. The percentage is configured from Ajustes → Sistema
+// (default 10 %) and can be overridden with ONDA_VRAM_MARGIN for tests.
+func vramMarginFactor() float64 {
+	return 1.0 + float64(currentVramMarginPct())/100.0
+}
 
 // vramCudaContextMB is the fixed CUDA context footprint that is always
 // resident on the GPU even before the model is loaded. The calculator keeps
@@ -254,7 +258,8 @@ func checkVramHeadroom(freeMB, totalMB int, modelName, stepType, device string, 
 		base = estimateVRAMMB(effectiveModel, cfg.SegmentSize, cfg.ChunkSize, cfg.BatchSize, cfg.DemucsSegment, cfg.Duration)
 	}
 
-	withMargin := int(math.Round(float64(base) * vramHeadroomMargin))
+	margin := vramMarginFactor()
+	withMargin := int(math.Round(float64(base) * margin))
 	required := withMargin
 	marginApplied := true
 	if totalMB > 0 && withMargin > totalMB {
@@ -274,7 +279,7 @@ func checkVramHeadroom(freeMB, totalMB int, modelName, stepType, device string, 
 	var reason string
 	if marginApplied {
 		reason = fmt.Sprintf("insufficient VRAM: model %q (step %q) needs ~%d MiB (with %.0f%% margin), only %d MiB free",
-			effectiveModel, stepType, required, (vramHeadroomMargin-1.0)*100, freeMB)
+			effectiveModel, stepType, required, (margin-1.0)*100, freeMB)
 	} else {
 		reason = fmt.Sprintf("insufficient VRAM: model %q (step %q) needs ~%d MiB, only %d MiB free",
 			effectiveModel, stepType, required, freeMB)
@@ -502,8 +507,12 @@ func roformerEstimateVRAMMB(segmentSize, chunkSize, batchSize, duration int) int
 	return int(math.Round(baseFixed + basePerBatch*float64(b)))
 }
 
-// ramHeadroomMargin is the safety margin applied on top of the RAM estimate.
-const ramHeadroomMargin = 1.15 // +15%
+// ramMarginFactor returns the multiplicative safety margin applied on top of
+// the RAM estimate. The percentage is configured from Ajustes → Sistema
+// (default 15 %).
+func ramMarginFactor() float64 {
+	return 1.0 + float64(currentRamMarginPct())/100.0
+}
 
 // measuredRAMPeak stores an observed real RAM peak for a model/step combination.
 type measuredRAMPeak struct {
@@ -575,7 +584,7 @@ func ramRequiredMB(modelName, stepType string) int {
 	} else {
 		base = estimateRAMMB(modelName, stepType)
 	}
-	return int(math.Round(float64(base) * ramHeadroomMargin))
+	return int(math.Round(float64(base) * ramMarginFactor()))
 }
 
 // checkRamHeadroom returns whether availableMB can accommodate the host RAM
@@ -685,7 +694,6 @@ func getGPUInfo() GPUInfoResponse {
 		Runtime: "unknown",
 	}
 }
-
 
 // handleGPUInfo serves GET /api/gpu/info with GPU details from PyTorch.
 func (s *Server) handleGPUInfo(w http.ResponseWriter, r *http.Request) {
