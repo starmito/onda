@@ -134,7 +134,7 @@
     gap: 2rem;
     padding: 2rem;
     width: 100%;
-    max-width: 500px;
+    max-width: 100%;
     margin: 0 auto;
     box-sizing: border-box;
   }
@@ -166,7 +166,19 @@
     font-weight: 500;
   }
 
-  .services, .controls {
+  .services {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr));
+    gap: 0.75rem;
+  }
+
+  .services > .section-title {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+  }
+
+  .controls {
     width: 100%;
     display: flex;
     flex-direction: column;

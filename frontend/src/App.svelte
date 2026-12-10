@@ -1774,7 +1774,7 @@
     background: #1e1e2e;
     border-radius: 12px;
     width: 90vw;
-    max-width: 900px;
+    max-width: min(90vw, 80rem);
     max-height: 80vh;
     display: flex;
     flex-direction: column;

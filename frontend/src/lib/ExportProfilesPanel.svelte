@@ -309,7 +309,7 @@
     flex-direction: column;
     gap: 1.5rem;
     padding: 1rem;
-    max-width: 700px;
+    max-width: min(100%, 70rem);
   }
 
   h2 {
