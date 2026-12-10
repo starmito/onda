@@ -19,7 +19,7 @@
   --sidebar-w-collapsed: 3.75rem;
   --content-max: 2600px;
   --gutter: clamp(0.75rem, 1.6vw, 2rem);
-  --panel-max: 70rem;
+  --panel-max: 100%;
   --panel-pad: 1.5rem;
 }
 
