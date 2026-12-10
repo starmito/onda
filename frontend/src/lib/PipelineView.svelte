@@ -571,29 +571,8 @@
     padding: 0 1rem;
   }
 
-  /* Workbench: en pantallas anchas el ancho se llena con ESTRUCTURA, no estirando
-     una sola columna. Trabajo (dropzone + cola) a la izquierda, panel de acciones
-     (VRAM + presets) a la derecha. */
-  @media (min-width: 1400px) {
-    .pipeline-view {
-      display: grid;
-      grid-template-columns: minmax(0, 1.7fr) minmax(24rem, 1fr);
-      align-items: start;
-    }
-    .pipeline-view > .pipeline-title {
-      grid-column: 1 / -1;
-      max-width: none;
-      text-align: left;
-    }
-    .pipeline-view > .dropzone-section,
-    .pipeline-view > .queue-section {
-      grid-column: 1;
-    }
-    .pipeline-view > .vram-launch-wrap,
-    .pipeline-view > :global(.presets-section) {
-      grid-column: 2;
-    }
-  }
+  /* Una sola columna: el contenido se capa en .content (App.svelte) y la cola
+     ocupa el ancho disponible. Sin workbench de dos columnas. */
 
   .pipeline-title {
     margin: 0;
