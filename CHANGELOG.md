@@ -8,6 +8,8 @@
 
 ### Añadido
 
+- ui: Pestaña Sistema con los márgenes de VRAM y RAM <!-- c:8c04576 -->
+- api: Margen de VRAM configurable al 10 % por defecto <!-- c:03c317b -->
 - ui: Escalado real por tramos y workbench en dos columnas <!-- c:639318c -->
 
 ### Corregido
