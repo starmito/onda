@@ -1260,7 +1260,11 @@
 
   .app-header h1 {
     margin: 0;
-    font-size: 1.2rem;
+    font-size: 1.6rem;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
     font-weight: 700;
     background: linear-gradient(135deg, var(--accent), var(--accent-light));
     -webkit-background-clip: text;
@@ -1268,21 +1272,35 @@
     background-clip: text;
   }
 
+  .app-header h1 :global(svg) {
+    width: 1.25em;
+    height: 1.25em;
+    flex-shrink: 0;
+  }
+
   .version {
-    font-size: 0.8rem;
+    font-size: 0.95rem;
     color: var(--text-muted);
     font-weight: 500;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.03em;
   }
 
   .gpu-label {
-    font-size: 0.75rem;
+    font-size: 0.95rem;
     color: var(--accent);
     font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
     padding: 0.15rem 0.5rem;
     border: 1px solid var(--accent-border);
-    border-radius: 4px;
+    border-radius: 0.25rem;
     background: var(--accent-subtle);
+  }
+  .gpu-label :global(svg) {
+    width: 1em;
+    height: 1em;
+    flex-shrink: 0;
   }
   .gpu-label.cpu {
     color: #ff9800;
@@ -1341,7 +1359,7 @@
     margin-left: auto;
     background: none;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 0.375rem;
     color: var(--text-secondary);
     font-size: 1.1rem;
     padding: 0.25rem 0.5rem;
@@ -1423,18 +1441,18 @@
     gap: 0.3rem;
   }
   .queue-columns-header {
-    display: flex; align-items: center; gap: 8px;
-    padding: 6px 12px;
+    display: flex; align-items: center; gap: 0.5rem;
+    padding: 0.4rem 0.75rem;
     background: rgba(128,128,128,0.08);
     border-bottom: 1px solid var(--border);
-    font-size: 11px; font-weight: 600;
-    text-transform: uppercase; letter-spacing: 0.5px;
+    font-size: 0.7rem; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.03em;
     color: var(--text-secondary);
   }
   .col-title { flex: 1; }
-  .col-progress { width: 180px; text-align: center; }
-  .col-status { width: 90px; text-align: center; }
-  .col-action { width: 32px; }
+  .col-progress { width: 11.25rem; text-align: center; }
+  .col-status { width: 5.625rem; text-align: center; }
+  .col-action { width: 2rem; }
   .queue-row {
     display: flex;
     align-items: center;
@@ -1461,17 +1479,17 @@
     white-space: nowrap;
   }
   .queue-progress-bar-wrap {
-    width: 60px;
-    height: 5px;
+    width: 3.75rem;
+    height: 0.3rem;
     background: var(--bg-primary);
-    border-radius: 3px;
+    border-radius: 0.2rem;
     overflow: hidden;
     flex-shrink: 0;
   }
   .queue-progress-bar-fill {
     height: 100%;
     background: linear-gradient(90deg, var(--accent) 0%, var(--accent-light) 70%, var(--accent-bg) 100%);
-    border-radius: 3px;
+    border-radius: 0.2rem;
     transition: width 0.3s ease;
   }
   .queue-progress-pct {
@@ -1554,15 +1572,15 @@
   }
   .progress-bar-wrap {
     width: 100%;
-    height: 8px;
+    height: 0.5rem;
     background: var(--bg-primary);
-    border-radius: 4px;
+    border-radius: 0.25rem;
     overflow: hidden;
   }
   .progress-bar-fill {
     height: 100%;
     background: linear-gradient(90deg, var(--accent) 0%, var(--accent-light) 70%, var(--accent-bg) 100%);
-    border-radius: 4px;
+    border-radius: 0.25rem;
     transition: width 0.3s ease;
   }
   .progress-meta {
@@ -1586,11 +1604,11 @@
   /* Toast */
   .toast {
     position: fixed;
-    bottom: 60px;
+    bottom: 3.75rem;
     left: 50%;
     transform: translateX(-50%);
-    padding: 12px 24px;
-    border-radius: 8px;
+    padding: 0.75rem 1.5rem;
+    border-radius: 0.5rem;
     color: white;
     font-weight: 600;
     z-index: 1000;
@@ -1625,77 +1643,85 @@
 
   /* Responsive */
   @media (max-width: 600px) {
-    header h1 {
-      font-size: 1.5rem;
+    .app-header {
+      padding: 0.6rem 0.75rem;
+      gap: 0.35rem 0.5rem;
+    }
+    .app-header h1 {
+      font-size: 1.35rem;
+    }
+    .version,
+    .gpu-label {
+      font-size: 0.8rem;
     }
   }
 
   /* Error Banner */
   .error-banner {
     position: fixed;
-    bottom: 20px;
+    bottom: 1.25rem;
     left: 50%;
     transform: translateX(-50%);
     background: #dc3545;
     color: white;
-    padding: 12px 20px;
-    border-radius: 8px;
+    padding: 0.75rem 1.25rem;
+    border-radius: 0.5rem;
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 1rem;
     z-index: 10000;
     max-width: 90vw;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    box-shadow: 0 0.25rem 0.75rem rgba(0,0,0,0.3);
   }
   .error-banner-text {
     flex: 1;
     word-break: break-word;
-    max-height: 150px;
+    max-height: 9.375rem;
     overflow-y: auto;
   }
   .error-banner-actions {
     display: flex;
-    gap: 8px;
+    gap: 0.5rem;
     flex-shrink: 0;
   }
   .btn-icon {
     background: rgba(255,255,255,0.2);
     border: 1px solid rgba(255,255,255,0.3);
     color: white;
-    padding: 6px 10px;
-    border-radius: 4px;
+    padding: 0.4rem 0.65rem;
+    border-radius: 0.25rem;
     cursor: pointer;
-    font-size: 16px;
+    font-size: 1rem;
   }
   .btn-icon:hover {
     background: rgba(255,255,255,0.3);
   }
   .error-log-detail {
     position: fixed;
-    bottom: 80px;
+    bottom: 5rem;
     left: 50%;
     transform: translateX(-50%);
     background: #1a1a2e;
     color: #e0e0e0;
     border: 1px solid #2a2a4a;
-    border-radius: 8px;
-    padding: 16px;
+    border-radius: 0.5rem;
+    padding: 1rem;
     max-width: 90vw;
     max-height: 40vh;
     overflow: auto;
     white-space: pre-wrap;
     z-index: 9999;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    box-shadow: 0 0.25rem 0.75rem rgba(0,0,0,0.3);
   }
 
   .btn-refresh {
     background: rgba(255,255,255,0.1);
     border: 1px solid rgba(255,255,255,0.2);
     color: white;
-    padding: 6px 10px;
-    border-radius: 4px;
+    padding: 0.4rem 0.65rem;
+    border-radius: 0.25rem;
     cursor: pointer;
-    font-size: 16px;
+    font-size: 1rem;
     transition: background 0.2s;
   }
   .btn-refresh:hover {
@@ -1707,46 +1733,46 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 16px 20px;
+    padding: 1rem 1.25rem;
     border-bottom: 1px solid var(--border);
   }
   .logs-list {
     flex: 1;
     overflow-y: auto;
-    padding: 8px;
+    padding: 0.5rem;
   }
-  .logs-empty { color: var(--text-secondary); text-align: center; padding: 40px; }
+  .logs-empty { color: var(--text-secondary); text-align: center; padding: 2.5rem; }
   .log-row {
     display: flex;
-    gap: 10px;
-    padding: 8px 12px;
-    border-radius: 6px;
+    gap: 0.625rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.375rem;
     cursor: pointer;
-    font-size: 13px;
+    font-size: 0.8rem;
     border-left: 3px solid transparent;
-    margin-bottom: 2px;
+    margin-bottom: 0.125rem;
   }
   .log-row:hover { background: rgba(128,128,128,0.1); }
   .log-row.log-error { border-left-color: #dc3545; }
   .log-row.log-success { border-left-color: #28a745; }
   .log-row.log-info { border-left-color: #6c757d; }
-  .log-time { color: var(--text-secondary); white-space: nowrap; min-width: 140px; font-family: monospace; font-size: 11px; }
-  .log-level { flex-shrink: 0; width: 20px; text-align: center; }
+  .log-time { color: var(--text-secondary); white-space: nowrap; min-width: 8.75rem; font-family: monospace; font-size: 0.7rem; }
+  .log-level { flex-shrink: 0; width: 1.25rem; text-align: center; }
   .log-msg { color: var(--text-primary); word-break: break-word; flex: 1; }
 
   .log-tabs {
     display: flex;
-    gap: 4px;
-    margin: 0 16px;
+    gap: 0.25rem;
+    margin: 0 1rem;
   }
   .log-tab {
     background: transparent;
     border: 1px solid var(--border-light);
     color: var(--text-secondary);
-    padding: 4px 12px;
-    border-radius: 4px;
+    padding: 0.25rem 0.75rem;
+    border-radius: 0.25rem;
     cursor: pointer;
-    font-size: 13px;
+    font-size: 0.8rem;
   }
   .log-tab.active {
     background: #333;
@@ -1754,28 +1780,28 @@
     border-color: var(--text-muted);
   }
   .log-service {
-    font-size: 11px;
-    min-width: 70px;
+    font-size: 0.7rem;
+    min-width: 4.375rem;
     font-weight: bold;
     flex-shrink: 0;
   }
 
   .log-detail-panel {
     background: #1e1e2e;
-    border-radius: 12px;
+    border-radius: 0.75rem;
     width: 90vw;
     max-width: min(90vw, 80rem);
     max-height: 80vh;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    box-shadow: 0 0.5rem 2rem rgba(0,0,0,0.5);
   }
   .log-detail-meta {
     display: flex;
-    gap: 16px;
-    padding: 12px 20px;
+    gap: 1rem;
+    padding: 0.75rem 1.25rem;
     border-bottom: 1px solid var(--border);
-    font-size: 13px;
+    font-size: 0.8rem;
     color: var(--text-secondary);
   }
   .log-detail-level { font-weight: bold; }
@@ -1784,19 +1810,19 @@
   .log-detail-msg {
     flex: 1;
     overflow: auto;
-    padding: 20px;
+    padding: 1.25rem;
     margin: 0;
     white-space: pre-wrap;
     word-break: break-word;
     font-family: 'Courier New', monospace;
-    font-size: 13px;
+    font-size: 0.8rem;
     color: var(--text-primary);
     line-height: 1.5;
   }
   .log-detail-actions {
     display: flex;
     justify-content: flex-end;
-    padding: 12px 20px;
+    padding: 0.75rem 1.25rem;
     border-top: 1px solid var(--border);
   }
 /* Fullscreen panels (ModelManager, PresetEditor, Logs) */
@@ -1823,7 +1849,7 @@
 }
 .btn-close {
   background: transparent; border: 1px solid var(--border); color: var(--text-secondary);
-  font-size: 18px; width: 32px; height: 32px; border-radius: 6px;
+  font-size: 1.1rem; width: 2rem; height: 2rem; border-radius: 0.375rem;
   cursor: pointer; display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 }
@@ -1845,9 +1871,12 @@
   }
   .app-header {
     display: flex;
-    align-items: baseline;
-    gap: 0.75rem;
-    padding: 0.75rem 1.5rem;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    padding: 1rem 1.5rem;
+    min-height: 4rem;
+    box-sizing: border-box;
     flex-shrink: 0;
     border-bottom: 2px solid transparent;
     border-image: linear-gradient(90deg, var(--accent-glow), var(--accent-subtle)) 1;
