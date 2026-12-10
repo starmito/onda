@@ -12,6 +12,7 @@
 
 ### Corregido
 
+- ui: Sin topes fijos en px en Ayuda, tono, exportacion, log y ajustes <!-- c:7047768 -->
 - ui: Las pantallas de cambio de tono y ajustes usan el ancho disponible <!-- c:9540cf6 -->
 - ui: Las etiquetas de la barra se ocultan de verdad en pantallas estrechas <!-- c:45cf8da -->
 
