@@ -21,6 +21,8 @@
 
 ### Interno
 
+- ui: Las ocho pestañas de Ajustes con el diseño de Interfaz <!-- c:57aecc4 -->
+- ui: Estilos compartidos de Ajustes <!-- c:e17d643 -->
 - release: PATCH por defecto; MINOR y MAJOR los decide Adri <!-- c:1c7f49b -->
 
 ## [v3.5.20] - 2026-12-10
