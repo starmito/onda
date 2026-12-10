@@ -695,7 +695,7 @@
     flex: 1;
     overflow-y: auto;
     padding: 1.25rem;
-    max-width: 800px;
+    max-width: min(100%, 70rem);
     margin: 0 auto;
     width: 100%;
     box-sizing: border-box;

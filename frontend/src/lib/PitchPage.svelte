@@ -1761,7 +1761,9 @@
 <style>
   .pitch-page {
     width: 100%;
-    max-width: 900px;
+    /* Antes 900px fijos: en 4K la página salía como una columna estrecha.
+       Ahora usa el ancho disponible con un tope en rem (escala con la base). */
+    max-width: min(100%, 90rem);
     margin: 0 auto;
     display: flex;
     flex-direction: column;
