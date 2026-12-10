@@ -4,9 +4,10 @@
   import ModelDownloader from './ModelDownloader.svelte';
   import PipelineEditor from './PipelineEditor.svelte';
   import InterfaceSettings from './InterfaceSettings.svelte';
+  import SystemSettings from './SystemSettings.svelte';
   import ExportProfilesPanel from './ExportProfilesPanel.svelte';
   import StoragePanel from './StoragePanel.svelte';
-  import { IconModel, IconDownload, IconPresets, IconLogs, IconClose, IconRefresh, IconSettings, IconExport, IconTrash, IconCircle } from './icons';
+  import { IconModel, IconDownload, IconPresets, IconLogs, IconClose, IconRefresh, IconSettings, IconExport, IconTrash, IconCircle, IconSliders } from './icons';
   import { API_BASE } from './api';
 
   interface Props {
@@ -151,6 +152,11 @@
     >{@html IconSettings} <span>Interfaz</span></button>
     <button
       class="settings-tab"
+      class:active={subtab === 'system'}
+      onclick={() => handleSubtabChange('system')}
+    >{@html IconSliders} <span>Sistema</span></button>
+    <button
+      class="settings-tab"
       class:active={subtab === 'export'}
       onclick={() => handleSubtabChange('export')}
     >{@html IconExport} <span>Exportación</span></button>
@@ -243,6 +249,10 @@
     {:else if subtab === 'interface'}
       <div class="subtab-content">
         <InterfaceSettings />
+      </div>
+    {:else if subtab === 'system'}
+      <div class="subtab-content">
+        <SystemSettings />
       </div>
     {:else if subtab === 'export'}
       <div class="subtab-content">
