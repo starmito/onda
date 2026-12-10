@@ -120,7 +120,7 @@
 	.sidebar {
 		display: flex;
 		flex-direction: column;
-		width: 200px;
+		width: var(--sidebar-w);
 		height: 100%;
 		background: linear-gradient(
 			to right,
@@ -135,13 +135,24 @@
 	}
 
 	.sidebar.collapsed {
-		width: 58px;
+		width: var(--sidebar-w-collapsed);
 				background: linear-gradient(
 					to right,
 					var(--accent) 0%,
 					var(--accent-bg) 45%,
 					var(--bg-primary) 100%
 				);
+	}
+
+	/* En pantallas estrechas la barra no puede comerse el contenido:
+	   se queda en iconos y las etiquetas desaparecen. */
+	@media (max-width: 900px) {
+		.sidebar {
+			width: var(--sidebar-w-collapsed);
+		}
+		.sidebar .label-text {
+			display: none;
+		}
 	}
 
 	/* ---------- Botón toggle ---------- */

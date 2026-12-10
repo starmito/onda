@@ -1,0 +1,36 @@
+/* ── Escalado real de la interfaz ─────────────────────────────────────────────
+   La base tipográfica crece por tramos según el ancho del viewport, que es el
+   proxy fiable de la resolución (devicePixelRatio NO sirve: un 4K al 150 %
+   declara 2560 px lógicos).
+
+   portátil 1366 → 16px · 1600+ → 18px · 2400+ → 21px · 3200+ (4K) → 24px
+
+   El ajuste manual de Ajustes → Interfaz MULTIPLICA esta base (--ui-scale) y el
+   tamaño de letra (--ui-font); antes se aplicaba con body.zoom, que no cambia el
+   modelo de medidas y se pelea con 100vh, position:fixed y el zoom del navegador.
+
+   Todo lo que deba escalar tiene que estar en rem. Un px suelto no escala.
+   ─────────────────────────────────────────────────────────────────────────── */
+:root {
+  --ui-base: 16px;
+  --ui-scale: 1;      /* 0.8 – 1.5, ajuste manual */
+  --ui-font: 1;       /* 0.875 pequeño · 1 normal · 1.125 grande */
+  --sidebar-w: 12.5rem;
+  --sidebar-w-collapsed: 3.75rem;
+  --content-max: 2600px;
+  --gutter: clamp(0.75rem, 1.6vw, 2rem);
+}
+
+@media (min-width: 1600px) { :root { --ui-base: 18px; } }
+@media (min-width: 2400px) { :root { --ui-base: 21px; } }
+@media (min-width: 3200px) { :root { --ui-base: 24px; } }
+
+html {
+  font-size: calc(var(--ui-base) * var(--ui-scale) * var(--ui-font));
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}

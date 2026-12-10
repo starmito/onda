@@ -324,13 +324,16 @@
     }
     const savedFontSize = localStorage.getItem('onda-font-size');
     if (savedFontSize) {
-      const root = document.documentElement;
-      const sizes = { small: '12px', medium: '14px', large: '16px' };
-      root.style.fontSize = sizes[savedFontSize as keyof typeof sizes] || '14px';
+      const steps = { small: 0.875, medium: 1, large: 1.125 };
+      document.documentElement.style.setProperty(
+        '--ui-font',
+        String(steps[savedFontSize as keyof typeof steps] ?? 1)
+      );
     }
     const savedScale = localStorage.getItem('onda-scale');
     if (savedScale) {
-      document.body.style.zoom = `${savedScale}%`;
+      const factor = Number(savedScale) / 100;
+      document.documentElement.style.setProperty('--ui-scale', String(factor > 0 ? factor : 1));
     }
   }
 
@@ -365,13 +368,16 @@
         }
         // Apply font size from API
         if (settings.fontSize) {
-          const root = document.documentElement;
-          const sizes = { small: '12px', medium: '14px', large: '16px' };
-          root.style.fontSize = sizes[settings.fontSize as keyof typeof sizes] || '14px';
+          const steps = { small: 0.875, medium: 1, large: 1.125 };
+          document.documentElement.style.setProperty(
+            '--ui-font',
+            String(steps[settings.fontSize as keyof typeof steps] ?? 1)
+          );
         }
         // Apply scale from API
         if (settings.scale) {
-          document.body.style.zoom = `${settings.scale}%`;
+          const factor = Number(settings.scale) / 100;
+          document.documentElement.style.setProperty('--ui-scale', String(factor > 0 ? factor : 1));
         }
         return; // API applied, skip localStorage
       }
@@ -1858,7 +1864,10 @@
   }
   .content {
     flex: 1;
-    padding: 1.5rem;
+    width: 100%;
+    max-width: min(100% - 3rem, var(--content-max));
+    margin: 0 auto;
+    padding: var(--gutter);
     overflow-y: auto;
     display: flex;
     flex-direction: column;

@@ -565,10 +565,34 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: stretch;
     gap: 1.5rem;
     box-sizing: border-box;
     padding: 0 1rem;
+  }
+
+  /* Workbench: en pantallas anchas el ancho se llena con ESTRUCTURA, no estirando
+     una sola columna. Trabajo (dropzone + cola) a la izquierda, panel de acciones
+     (VRAM + presets) a la derecha. */
+  @media (min-width: 1400px) {
+    .pipeline-view {
+      display: grid;
+      grid-template-columns: minmax(0, 1.7fr) minmax(24rem, 1fr);
+      align-items: start;
+    }
+    .pipeline-view > .pipeline-title {
+      grid-column: 1 / -1;
+      max-width: none;
+      text-align: left;
+    }
+    .pipeline-view > .dropzone-section,
+    .pipeline-view > .queue-section {
+      grid-column: 1;
+    }
+    .pipeline-view > .vram-launch-wrap,
+    .pipeline-view > :global(.presets-section) {
+      grid-column: 2;
+    }
   }
 
   .pipeline-title {
@@ -674,9 +698,9 @@
     accent-color: var(--accent);
   }
   .col-title { flex: 1; }
-  .col-progress { width: 180px; text-align: center; }
-  .col-status { width: 90px; text-align: center; }
-  .col-action { width: 32px; }
+  .col-progress { width: 11.25rem; text-align: center; }
+  .col-status { width: 5.625rem; text-align: center; }
+  .col-action { width: 2rem; }
   .queue-row {
     display: flex;
     align-items: center;
@@ -892,7 +916,7 @@
 
   /* Mini progress bar inside queue rows */
   .queue-progress {
-    width: 180px;
+    width: 11.25rem;
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -1065,5 +1089,23 @@
     flex: 1;
     min-width: 140px;
     margin-bottom: 0;
+  }
+
+  /* Móvil: la cola deja de ser una tabla de 4 columnas y pasa a filas apiladas. */
+  @media (max-width: 700px) {
+    .queue-columns-header {
+      display: none;
+    }
+    .queue-row {
+      flex-wrap: wrap;
+      row-gap: 0.35rem;
+    }
+    .queue-name {
+      flex: 1 1 calc(100% - 3.5rem);
+    }
+    .queue-progress {
+      width: 100%;
+      align-items: flex-start;
+    }
   }
 </style>
