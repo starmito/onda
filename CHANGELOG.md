@@ -6,6 +6,10 @@
 
 <!-- Escribe aquí, en cristiano, lo que verá el usuario en el aviso. -->
 
+### Interno
+
+- release: PATCH por defecto; MINOR y MAJOR los decide Adri <!-- c:1c7f49b -->
+
 ## [v3.5.20] - 2026-12-10
 
 ### Novedades
