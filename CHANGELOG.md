@@ -16,6 +16,7 @@
 
 ### Corregido
 
+- ui: Unificar el estilo de todos los desplegables <!-- c:f3cfe6e -->
 - dev: Aislar la app del backend de produccion <!-- c:d5acaab -->
 - settings: Guardado explicito y aviso temporal <!-- c:b3d53c4 -->
 - app: Alinea devUrl con el puerto de Vite <!-- c:2bc562e -->
