@@ -8,6 +8,8 @@
 
 ### Añadido
 
+- ui: DAW lista e importa grupos locales sin red <!-- c:c8cfaff -->
+- audio: Importa grupos de stems desde el disco local <!-- c:9046494 -->
 - ui: Mesa de mezclas e importación de grupos en la pestaña DAW <!-- c:fe37b0d -->
 - audio: Mezclador N pistas e importación de grupos de stems <!-- c:29086a7 -->
 - ui: Transporte DAW nativo con progreso y atajos <!-- c:7ab73c5 -->
