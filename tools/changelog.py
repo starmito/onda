@@ -264,7 +264,7 @@ def cmd_release(version: str) -> int:
     new = lines[:bounds[0]] + block + lines[bounds[1]:]
     # deja una sección Unreleased limpia al principio
     fresh = [f"## [{UNRELEASED}]", "", f"### {HUMAN_SECTION}", ""]
-    new = new[:bounds[0] + len(block)] + [""] + fresh + new[bounds[0] + len(block):]
+    new = new[:bounds[0]] + [""] + fresh + new[bounds[0]:]
     CHANGELOG.write_text("\n".join(new).rstrip("\n") + "\n", encoding="utf-8")
     print(f"CHANGELOG: [Unreleased] congelada como {version}")
     return 0
