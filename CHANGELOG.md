@@ -8,6 +8,7 @@
 
 ### Añadido
 
+- help: Enlace al repositorio en la pagina de Ayuda <!-- c:f92157e -->
 - editor: Editor multipista «Editar Audio» (F1) <!-- c:595c0c2 -->
 
 ### Corregido
