@@ -28,6 +28,7 @@
 
 ### Interno
 
+- app: Requisitos ALSA y comandos del motor de audio <!-- c:92f0d6f -->
 - e2e: Actualiza el E2E de ajustes de inferencia a la pestana Sistema <!-- c:5208cbe -->
 - app: Requisitos y comandos de la app nativa <!-- c:b25ca33 -->
 - Actualiza el roadmap y documenta el editor multipista <!-- c:ea0edeb -->
