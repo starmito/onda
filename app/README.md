@@ -34,7 +34,8 @@ Los ajustes se guardan en `app_data_dir()/onda-settings.json`
 ```bash
 sudo apt update
 sudo apt install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
-  libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+  libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
+  libasound2-dev
 ```
 
 Además necesitas Rust (recomendado vía [rustup](https://rustup.rs/)) y Node.js 18+.
@@ -42,6 +43,9 @@ Además necesitas Rust (recomendado vía [rustup](https://rustup.rs/)) y Node.js
 > Sin `libwebkit2gtk-4.1-dev` y `libgtk-3-dev` el crate `tauri` no compila:
 > `cargo check` fallará en `pkg-config`/`gdk-sys`. Es un requisito del sistema,
 > no del código.
+
+> Sin `libasound2-dev` el motor de audio (`cpal`) no compila en Linux: falla en
+> `pkg-config`/`alsa-sys`. También es un requisito del sistema.
 
 ### Windows
 
@@ -84,6 +88,11 @@ librería del ejecutable.
 | --------------- | ---------------------------------------------- | ----------------------------------- |
 | `load_settings` | `(app) -> Settings`                            | Lee los ajustes; si no existen, usa los valores por defecto. |
 | `save_settings` | `(app, settings: Settings) -> Result<(), String>` | Persiste los ajustes en disco.   |
+| `open_audio_dialog` | `(app) -> Option<String>`                 | Diálogo nativo de WAV/FLAC/MP3.     |
+| `load_track` | `(engine, path) -> Result<TrackInfo, String>` | Decodifica y prepara la pista.      |
+| `play` / `pause` / `stop` | `(engine) -> Result<(), String>` / `()` | Control del transporte.        |
+| `seek` | `(engine, seconds: f64)`                    | Salto de posición, clampeado.       |
+| `transport_state` | `(engine) -> TransportState`            | Estado, posición y duración.        |
 
 `Settings { server_url: String, server_token: String, mode: String }`,
 con valores por defecto `server_url = "http://192.168.1.87:3000"`,
