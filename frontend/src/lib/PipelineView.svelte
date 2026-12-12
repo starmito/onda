@@ -150,6 +150,25 @@
   }
 
   async function handleForce() {
+    // «Continuar de todos modos» continúa el trabajo que el modal está describiendo,
+    // no «lo que esté marcado ahora»: el poll puede haber desmarcado la fila.
+    const blockedSongs = queueJobs
+      .filter(j => j.status === 'blocked_no_gpu')
+      .map(j => j.song);
+
+    const blockedFiles = queueFiles.filter(qf =>
+      Boolean(qf.path) &&
+      blockedSongs.some(song => sameSongName(songNameForQueueFile(qf), song))
+    );
+
+    const selection = classifyQueueSelection(queueFiles);
+    const filesToForce = blockedFiles.length > 0 ? blockedFiles : selection.withPath;
+
+    if (filesToForce.length === 0) {
+      showToast('No hay ningún trabajo bloqueado que continuar', 'error');
+      return;   // <- NO cancelar nada
+    }
+
     try {
       await cancelQueue();
     } catch (err: any) {
@@ -159,20 +178,6 @@
 
     const selected = savedPresets.find(p => p.name === presetName);
     const preset = selected ? selected.name : presetName || '';
-    const selection = classifyQueueSelection(queueFiles);
-
-    if (selection.checked.length === 0) {
-      showToast('Marca al menos un archivo en la cola', 'error');
-      return;
-    }
-
-    if (selection.missingPath.length > 0) {
-      const names = selection.missingPath.map(qf => `“${qf.file.name}”`).join(', ');
-      showToast(`La fila ${names} no tiene ruta de fichero. Vuelve a subirla.`, 'error');
-      return;
-    }
-
-    const filesToForce = selection.withPath;
 
     for (const qf of filesToForce) {
       try {

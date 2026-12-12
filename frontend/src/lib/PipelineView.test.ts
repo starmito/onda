@@ -4,6 +4,32 @@ import PipelineView from './PipelineView.svelte';
 import type { QueueFile } from './queueDefaults';
 import type { QueueJob } from './api';
 
+vi.mock('./api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./api')>();
+  return {
+    ...actual,
+    getProcessesStatus: vi.fn(),
+    separateAudio: vi.fn(),
+    cancelQueue: vi.fn(),
+  };
+});
+
+import * as api from './api';
+
+const getProcessesStatusMock = api.getProcessesStatus as ReturnType<typeof vi.fn>;
+const separateAudioMock = api.separateAudio as ReturnType<typeof vi.fn>;
+const cancelQueueMock = api.cancelQueue as ReturnType<typeof vi.fn>;
+
+function makeProcessStatus(overrides: Record<string, unknown> = {}) {
+  return {
+    queue_jobs: [],
+    gpu: { total_mb: 0, used_mb: 0, free_mb: 0, runtime: 'cuda', name: 'test' },
+    pipeline_process: { alive: false, pid: 0, cmd: '', elapsed_sec: 0 },
+    blocked: [],
+    ...overrides,
+  };
+}
+
 describe('PipelineView', () => {
   let target: HTMLDivElement;
 
@@ -11,6 +37,10 @@ describe('PipelineView', () => {
     document.body.innerHTML = '';
     target = document.createElement('div');
     document.body.appendChild(target);
+    vi.clearAllMocks();
+    getProcessesStatusMock.mockResolvedValue(makeProcessStatus());
+    separateAudioMock.mockResolvedValue({ status: 'queued', song: 'ui-test' });
+    cancelQueueMock.mockResolvedValue({ status: 'cancelled' });
   });
 
   function render(props: Partial<ComponentProps<typeof PipelineView>> = {}) {
@@ -303,6 +333,89 @@ describe('PipelineView', () => {
     expect(deleteUrl.searchParams.get('input')).toBe('song.wav');
     expect(deleteCall![1]).toMatchObject({ method: 'DELETE' });
     expect(onQueueChange).toHaveBeenCalled();
+
+    unmount(app);
+  });
+
+  it('«Continuar de todos modos» launches the blocked job even when its row is unchecked', async () => {
+    const queueFiles: QueueFile[] = [
+      {
+        file: new File([], 'ui-test.wav'),
+        id: '1',
+        status: 'blocked_no_gpu',
+        checked: false,
+        path: '/app/data/input/ui-test.wav',
+      },
+    ];
+    const queueJobs: QueueJob[] = [
+      { song: 'ui-test', status: 'blocked_no_gpu', progress: 0 },
+    ];
+
+    getProcessesStatusMock.mockResolvedValue(
+      makeProcessStatus({
+        blocked: [{ message: 'insufficient VRAM: test', song: 'ui-test' }],
+        queue_jobs: queueJobs,
+      }),
+    );
+
+    const { app } = render({ presetName: '6 Stems', queueFiles, queueJobs });
+
+    await vi.waitFor(() => {
+      expect(target.querySelector('.btn-force')).not.toBeNull();
+    });
+
+    (target.querySelector('.btn-force') as HTMLButtonElement).click();
+
+    await vi.waitFor(() => {
+      expect(separateAudioMock).toHaveBeenCalledTimes(1);
+    });
+
+    expect(separateAudioMock).toHaveBeenCalledWith({
+      preset: '6 Stems',
+      input: '/app/data/input/ui-test.wav',
+      force_vram: true,
+      force_ram: true,
+    });
+    expect(target.textContent).not.toContain('Marca al menos un archivo en la cola');
+
+    unmount(app);
+  });
+
+  it('does not cancel the queue when there is no blocked job to continue', async () => {
+    const queueFiles: QueueFile[] = [
+      {
+        file: new File([], 'active.wav'),
+        id: 'a1',
+        status: 'processing',
+        checked: false,
+        path: '/app/data/input/active.wav',
+      },
+    ];
+    const queueJobs: QueueJob[] = [
+      { song: 'active', status: 'processing', progress: 10 },
+    ];
+
+    getProcessesStatusMock.mockResolvedValue(
+      makeProcessStatus({
+        blocked: [{ message: 'insufficient VRAM: test', song: 'active' }],
+        queue_jobs: queueJobs,
+      }),
+    );
+
+    const { app } = render({ presetName: '6 Stems', queueFiles, queueJobs });
+
+    await vi.waitFor(() => {
+      expect(target.querySelector('.btn-force')).not.toBeNull();
+    });
+
+    (target.querySelector('.btn-force') as HTMLButtonElement).click();
+
+    await vi.waitFor(() => {
+      expect(target.textContent).toContain('No hay ningún trabajo bloqueado que continuar');
+    });
+
+    expect(cancelQueueMock).not.toHaveBeenCalled();
+    expect(separateAudioMock).not.toHaveBeenCalled();
 
     unmount(app);
   });
