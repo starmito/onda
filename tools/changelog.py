@@ -78,6 +78,7 @@ def commits_since_tag(since: str | None = None) -> list[tuple[str, str, str, str
             result.append((sha, "otros", "", subject))
             continue
         tipo, scope, _bang, desc = m.groups()
+        scope = scope or ""
         if tipo == "chore" and (scope.lower() == "release" or desc.lower().startswith("release")):
             continue  # el propio commit de release no es una novedad
         if scope.lower() == "changelog":
