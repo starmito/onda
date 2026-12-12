@@ -146,10 +146,39 @@ describe('PipelineEditor stems from model manifest', () => {
     return { app };
   }
 
+  function getTrigger(groupIndex: number): HTMLButtonElement {
+    return target.querySelector(
+      `.config-group:nth-child(${groupIndex}) .select-trigger`,
+    ) as HTMLButtonElement;
+  }
+
+  async function openOptions(trigger: HTMLButtonElement): Promise<HTMLButtonElement[]> {
+    trigger.click();
+    await tick();
+    return Array.from(target.querySelectorAll('[role="option"]')) as HTMLButtonElement[];
+  }
+
+  async function chooseValue(groupIndex: number, value: string) {
+    const trigger = getTrigger(groupIndex);
+    const opts = await openOptions(trigger);
+    const opt = opts.find((o) => o.dataset.value === value);
+    if (!opt) {
+      trigger.click();
+      await tick();
+      throw new Error(`Option ${value} not found in group ${groupIndex}`);
+    }
+    opt.click();
+    await tick();
+  }
+
   async function waitForModels() {
-    await vi.waitFor(() => {
-      const modelSelect = target.querySelector('.config-group:nth-child(2) select') as HTMLSelectElement | null;
-      expect(modelSelect?.options.length).toBeGreaterThan(0);
+    await vi.waitFor(async () => {
+      const trigger = getTrigger(2);
+      expect(trigger).not.toBeNull();
+      const opts = await openOptions(trigger);
+      trigger.click();
+      await tick();
+      expect(opts.length).toBeGreaterThan(0);
     }, { timeout: 2000 });
   }
 
@@ -170,17 +199,11 @@ describe('PipelineEditor stems from model manifest', () => {
   }
 
   async function selectModel(value: string) {
-    const modelSelect = target.querySelector('.config-group:nth-child(2) select') as HTMLSelectElement;
-    modelSelect.value = value;
-    modelSelect.dispatchEvent(new Event('change', { bubbles: true }));
-    await tick();
+    await chooseValue(2, value);
   }
 
   async function setStepCategory(value: string) {
-    const typeSelect = target.querySelector('.config-group:nth-child(1) select') as HTMLSelectElement;
-    typeSelect.value = value;
-    typeSelect.dispatchEvent(new Event('change', { bubbles: true }));
-    await tick();
+    await chooseValue(1, value);
   }
 
   async function addStep() {
@@ -225,19 +248,25 @@ describe('PipelineEditor stems from model manifest', () => {
   }
 
   async function waitForPresetOption(name: string) {
-    await vi.waitFor(() => {
-      const select = target.querySelector('.preset-select-row select') as HTMLSelectElement | null;
-      expect(select).not.toBeNull();
-      const option = Array.from(select!.options).find((o) => o.value === name);
-      expect(option).toBeDefined();
+    await vi.waitFor(async () => {
+      const trigger = target.querySelector(
+        '.preset-select-row .select-trigger',
+      ) as HTMLButtonElement | null;
+      expect(trigger).not.toBeNull();
+      const opts = await openOptions(trigger as HTMLButtonElement);
+      trigger?.click();
+      await tick();
+      expect(opts.some((o) => o.dataset.value === name)).toBe(true);
     }, { timeout: 2000 });
   }
 
   async function loadPreset(name: string) {
     await waitForPresetOption(name);
-    const select = target.querySelector('.preset-select-row select') as HTMLSelectElement;
-    select.value = name;
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    const trigger = target.querySelector(
+      '.preset-select-row .select-trigger',
+    ) as HTMLButtonElement;
+    const opts = await openOptions(trigger);
+    opts.find((o) => o.dataset.value === name)?.click();
     await tick();
     const loadButton = Array.from(target.querySelectorAll('button')).find(
       (b) => b.textContent?.includes('Cargar'),
@@ -271,8 +300,11 @@ describe('PipelineEditor stems from model manifest', () => {
     await addStep();
     await waitForModels();
 
-    const typeSelect = target.querySelector('.config-group:nth-child(1) select') as HTMLSelectElement;
-    const optionValues = Array.from(typeSelect.options).map((o) => o.value);
+    const typeTrigger = getTrigger(1);
+    const opts = await openOptions(typeTrigger);
+    const optionValues = opts.map((o) => o.dataset.value);
+    typeTrigger.click();
+    await tick();
     expect(optionValues).toEqual(['Roformer', 'MDX', 'Demucs', 'VR_Arch']);
   });
 

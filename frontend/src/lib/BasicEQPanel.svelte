@@ -1,6 +1,7 @@
 <script lang="ts">
   import { applyEQ, DAWAudioNotFoundError } from './api';
   import type { EqFilter } from './api';
+  import Select from './Select.svelte';
 
   interface Props {
     activeFile: string | null;
@@ -101,15 +102,13 @@
 
         <label class="field-row">
           <span>Tipo</span>
-          <select
+          <Select
+            class="eq-type-select"
             value={band.type}
-            onchange={(e) => updateBandType(i, e.currentTarget.value as EqFilter['type'])}
+            options={filterTypes.map((t) => ({ value: t, label: t }))}
+            onchange={(v) => updateBandType(i, v as EqFilter['type'])}
             disabled={!activeFile}
-          >
-            {#each filterTypes as t (t)}
-              <option value={t}>{t}</option>
-            {/each}
-          </select>
+          />
         </label>
 
         <label class="field-row">
@@ -250,7 +249,7 @@
     accent-color: var(--accent);
   }
 
-  .field-row select {
+  .field-row :global(.eq-type-select) {
     grid-column: span 2;
     font-size: 0.85rem;
   }

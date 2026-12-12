@@ -3,6 +3,7 @@
   import { getModelConfig, setModelConfig, getLocalModels, getGpuInfo, getVRAMCalculator, buildVRAMCalculatorParams, startVRAMTest, getVRAMTestStatus, modelIdentifier, type ModelFlag, type ModelFlagsResponse, type LocalModel, type GpuInfo, type VRAMCalculatorResponse, type VRAMTestStatus } from './api';
   import { IconSettings, IconClose, IconArrowDown, IconArrowUp, IconBrain, IconCheck, IconTriangleAlert } from './icons';
   import ImpactBadge from './ImpactBadge.svelte';
+  import Select from './Select.svelte';
 
   interface Props {
     onclose?: () => void;
@@ -245,9 +246,8 @@
     }
   }
 
-  async function handleModelSelect(e: Event) {
-    const target = e.target as HTMLSelectElement;
-    selectedModel = target.value;
+  async function handleModelSelect(model: string) {
+    selectedModel = model;
     if (selectedModel) {
       await loadConfig(selectedModel);
     }
@@ -507,12 +507,20 @@
       <!-- Model selector -->
       <div class="field">
         <label for="model-select">Modelo:</label>
-        <select id="model-select" value={selectedModel} onchange={handleModelSelect} disabled={filteredModels.length === 0}>
-          <option value="">-- Seleccionar modelo --</option>
-          {#each filteredModels as m}
-            <option value={modelIdentifier(m)}>{m.display_name || m.name}</option>
-          {/each}
-        </select>
+        <Select
+          id="model-select"
+          class="field-select"
+          value={selectedModel}
+          options={[
+            { value: '', label: '-- Seleccionar modelo --' },
+            ...filteredModels.map((m) => ({
+              value: modelIdentifier(m),
+              label: m.display_name || m.name,
+            })),
+          ]}
+          onchange={handleModelSelect}
+          disabled={filteredModels.length === 0}
+        />
         {#if filteredModels.length === 0}
           <div class="hint">No se encontraron modelos de este tipo. Descarga uno primero.</div>
         {/if}
@@ -545,15 +553,13 @@
               <!-- A flag with explicit choices is a choice control even when the
                    backend omits the type field (e.g. the device flag). -->
               {#if flag.type === 'choice' || (flag.choices && flag.choices.length > 0)}
-                <select
+                <Select
                   id="flag-{flag.name}"
-                  value={flagValues[flag.name]}
-                  onchange={(e) => updateFlag(flag.name, (e.target as HTMLSelectElement).value)}
-                >
-                  {#each flag.choices ?? [] as choice}
-                    <option value={choice}>{choice}</option>
-                  {/each}
-                </select>
+                  class="field-select"
+                  value={String(flagValues[flag.name])}
+                  options={(flag.choices ?? []).map((choice) => ({ value: String(choice), label: String(choice) }))}
+                  onchange={(v) => updateFlag(flag.name, v)}
+                />
               {:else}
                 <input
                   id="flag-{flag.name}"
@@ -795,7 +801,7 @@
     height: 6px;
   }
 
-  .field select {
+  .field :global(.field-select) {
     font-size: 0.85rem;
     width: 100%;
   }

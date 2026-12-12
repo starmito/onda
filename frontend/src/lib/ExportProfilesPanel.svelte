@@ -6,6 +6,7 @@
     type AudioExportProfiles,
   } from './api';
   import { IconArrowDown, IconArrowUp, IconZap, IconMusic, IconSettings, IconSnail } from './icons';
+  import Select from './Select.svelte';
 
   const wavBitDepths = ['16', '24', '32f'];
   const flacBitDepths = ['16', '24'];
@@ -283,10 +284,14 @@
 
       <div class="field">
         <label for="mp3-mode">Modo</label>
-        <select id="mp3-mode" bind:value={profiles.formats.mp3.mode}>
-          <option value="cbr">CBR (Constant Bitrate)</option>
-          <option value="vbr">VBR (Variable Bitrate)</option>
-        </select>
+        <Select
+          id="mp3-mode"
+          bind:value={profiles.formats.mp3.mode}
+          options={[
+            { value: 'cbr', label: 'CBR (Constant Bitrate)' },
+            { value: 'vbr', label: 'VBR (Variable Bitrate)' },
+          ]}
+        />
         <p class="param-desc">
           CBR a 320k ofrece transparencia máxima y tamaño predecible. VBR ajusta
           el bitrate por frame.
@@ -341,7 +346,7 @@
     height: 6px;
   }
 
-  .field select {
+  .field :global(.select-root) {
     font-size: 0.85rem;
     width: 100%;
   }

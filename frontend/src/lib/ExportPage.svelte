@@ -3,6 +3,7 @@
   import { listStems, mergeStems, getExportProfiles, downloadUrl, deleteSong } from './api';
   import type { StemsResponse, AudioExportProfiles } from './api';
   import { IconDownload, IconRefresh, IconTrash, IconFolder } from './icons';
+  import Select from './Select.svelte';
   import { removeGroup, filterExportFileNames } from './exportHelpers';
   import { expandExportName, groupBaseSong, groupPitch, groupDisplayName } from './exportName';
 
@@ -190,16 +191,13 @@
 
             <div class="export-actions-row">
               <label class="format-label" for={`format-${song}`}>Formato:</label>
-              <select
+              <Select
                 id={`format-${song}`}
                 class="format-select"
                 bind:value={selectedFormats[song]}
+                options={formatOptions().map((fmt) => ({ value: fmt, label: fmt }))}
                 disabled={exporting[song]}
-              >
-                {#each formatOptions() as fmt}
-                  <option value={fmt}>{fmt}</option>
-                {/each}
-              </select>
+              />
 
               <div class="export-merge-actions">
                 <button
@@ -426,7 +424,7 @@
     font-weight: 600;
   }
 
-  .format-select {
+  :global(.format-select) {
     font-size: 0.8rem;
     min-width: 80px;
   }
@@ -517,6 +515,6 @@
     .merge-export-btn { width: 100%; justify-content: center; }
     .delete-group-btn { width: 100%; justify-content: center; }
     .export-actions-row { flex-direction: column; align-items: stretch; gap: 0.75rem; }
-    .format-select { width: 100%; }
+    :global(.format-select) { width: 100%; }
   }
 </style>

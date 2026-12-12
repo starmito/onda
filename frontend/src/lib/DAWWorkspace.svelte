@@ -5,6 +5,7 @@
   import MIDIPage from './MIDIPage.svelte';
   import SpectrogramPage from './SpectrogramPage.svelte';
   import { IconSliders, IconPiano, IconSpectrogram } from './icons';
+  import Select from './Select.svelte';
   import {
     applyCompressor,
     applyReverb,
@@ -394,11 +395,14 @@
   <div class="workspace-toolbar">
     <label class="mode-select">
       <span>Modo</span>
-      <select bind:value={viewMode}>
-        <option value="basic">Básico</option>
-        <option value="medium">Medio</option>
-        <option value="full">Completo</option>
-      </select>
+      <Select
+        bind:value={viewMode}
+        options={[
+          { value: 'basic', label: 'Básico' },
+          { value: 'medium', label: 'Medio' },
+          { value: 'full', label: 'Completo' },
+        ]}
+      />
     </label>
 
     {#if activeTrackName}
@@ -597,16 +601,15 @@
                             </button>
                           {/if}
                         </div>
-                        <select
+                        <Select
                           class="effect-select"
                           value={effectId ?? ''}
-                          onchange={(e) => assignEffect(track.id, slot, e.currentTarget.value || null)}
-                        >
-                          <option value="">Empty</option>
-                          {#each effects as effect (effect.id)}
-                            <option value={effect.id}>{effect.name}</option>
-                          {/each}
-                        </select>
+                          options={[
+                            { value: '', label: 'Empty' },
+                            ...effects.map((effect) => ({ value: effect.id, label: effect.name })),
+                          ]}
+                          onchange={(v) => assignEffect(track.id, slot, v || null)}
+                        />
 
                         {#if effectId}
                           {@const effect = effects.find((e) => e.id === effectId)}
@@ -660,14 +663,12 @@
 
                           <label class="field-row">
                             <span>Tipo</span>
-                            <select
+                            <Select
+                              class="eq-type-select"
                               value={band.type}
-                              onchange={(e) => updateBandType(track.id, i, e.currentTarget.value as EqFilter['type'])}
-                            >
-                              {#each filterTypes as t (t)}
-                                <option value={t}>{t}</option>
-                              {/each}
-                            </select>
+                              options={filterTypes.map((t) => ({ value: t, label: t }))}
+                              onchange={(v) => updateBandType(track.id, i, v as EqFilter['type'])}
+                            />
                           </label>
 
                           <label class="field-row">
@@ -796,7 +797,7 @@
     font-weight: 600;
   }
 
-  .mode-select select {
+  .mode-select :global(.select-trigger) {
     font-size: 0.85rem;
   }
 
@@ -1241,7 +1242,7 @@
     border-color: #e57373;
   }
 
-  .effect-select {
+  :global(.effect-select) {
     font-size: 0.85rem;
   }
 
@@ -1359,7 +1360,7 @@
     accent-color: var(--accent);
   }
 
-  .field-row select {
+  .field-row :global(.eq-type-select) {
     grid-column: span 2;
     font-size: 0.85rem;
   }

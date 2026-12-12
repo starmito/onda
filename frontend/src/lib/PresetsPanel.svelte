@@ -2,6 +2,7 @@
   import ProgressPanel from './ProgressPanel.svelte';
   import type { QueueJobStep } from './api';
   import { IconSliders, IconPlay, IconSquare } from './icons';
+  import Select from './Select.svelte';
 
   let {
     presets = [] as {name: string, config: any}[],
@@ -49,14 +50,16 @@
 <section class="presets-section">
   <h3 class="presets-title">{@html IconSliders} Presets</h3>
   
-  <select class="preset-select-large" value={selectedPreset}
-    onchange={(e) => onSelectPreset((e.target as HTMLSelectElement).value)}
-    disabled={disabled}>
-    <option value="">-- Sin preset --</option>
-    {#each presets as p}
-      <option value={p.name}>{p.name}</option>
-    {/each}
-  </select>
+  <Select
+    class="preset-select-large"
+    value={selectedPreset}
+    options={[
+      { value: '', label: '-- Sin preset --' },
+      ...presets.map((p) => ({ value: p.name, label: p.name })),
+    ]}
+    onchange={(v) => onSelectPreset(v)}
+    disabled={disabled}
+  />
 
   <button class="btn-execute-large" onclick={onExecute} disabled={disabled || !hasFiles}>
     {@html IconPlay} Ejecutar
@@ -97,7 +100,7 @@
 <style>
   .presets-section { width: 100%; box-sizing: border-box; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin: 12px 0; }
   .presets-title { margin: 0 0 16px 0; color: var(--accent); font-size: 1rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
-  .preset-select-large { width: 100%; font-size: 16px; margin-bottom: 12px; }
+  :global(.preset-select-large) { width: 100%; font-size: 16px; margin-bottom: 12px; }
   .btn-execute-large { width: 100%; padding: 14px; background: var(--accent); color: #fff; border: none; border-radius: 8px; font-size: 17px; font-weight: bold; cursor: pointer; margin-bottom: 12px; transition: background 0.2s; }
   .btn-execute-large:hover { background: var(--accent-light); }
   .btn-execute-large:disabled { opacity: 0.3; cursor: not-allowed; }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mount, unmount } from 'svelte';
+import { mount, unmount, tick } from 'svelte';
 import AppSettings from './AppSettings.svelte';
 
 interface SavedPayload {
@@ -55,11 +55,11 @@ describe('AppSettings', () => {
     const app = render();
     await flush();
 
-    const select = target.querySelector('select.text-input') as HTMLSelectElement;
+    const select = target.querySelector('.select-root.text-input .select-trigger') as HTMLButtonElement;
     const url = target.querySelector('input[type="url"]') as HTMLInputElement;
     const token = target.querySelector('input[type="password"]') as HTMLInputElement;
 
-    expect(select.value).toBe('local');
+    expect(select.textContent?.trim()).toBe('Local');
     expect(url.value).toBe('http://127.0.0.1:3001');
     expect(token.value).toBe('');
     expect(url.disabled).toBe(true);
@@ -78,11 +78,11 @@ describe('AppSettings', () => {
     const app = render();
     await flush();
 
-    const select = target.querySelector('select.text-input') as HTMLSelectElement;
+    const select = target.querySelector('.select-root.text-input .select-trigger') as HTMLButtonElement;
     const url = target.querySelector('input[type="url"]') as HTMLInputElement;
     const token = target.querySelector('input[type="password"]') as HTMLInputElement;
 
-    expect(select.value).toBe('server');
+    expect(select.textContent?.trim()).toBe('Servidor');
     expect(url.value).toBe('http://192.168.1.87:8080');
     expect(token.value).toBe('token-guardado');
     expect(url.disabled).toBe(false);
@@ -97,9 +97,13 @@ describe('AppSettings', () => {
     const app = render();
     await flush();
 
-    const select = target.querySelector('select.text-input') as HTMLSelectElement;
-    select.value = 'server';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    const trigger = target.querySelector('.select-root.text-input .select-trigger') as HTMLButtonElement;
+    trigger.click();
+    await tick();
+    const serverOption = Array.from(target.querySelectorAll('[role="option"]')).find(
+      (el) => (el as HTMLElement).dataset.value === 'server',
+    ) as HTMLButtonElement | undefined;
+    serverOption?.click();
     await flush();
 
     const url = target.querySelector('input[type="url"]') as HTMLInputElement;
@@ -189,10 +193,10 @@ describe('AppSettings', () => {
     const app = render();
     await flush();
 
-    const select = target.querySelector('select.text-input') as HTMLSelectElement;
+    const select = target.querySelector('.select-root.text-input .select-trigger') as HTMLButtonElement;
     const url = target.querySelector('input[type="url"]') as HTMLInputElement;
 
-    expect(select.value).toBe('local');
+    expect(select.textContent?.trim()).toBe('Local');
     expect(url.value).toBe('http://127.0.0.1:3001');
     expect(url.disabled).toBe(true);
 

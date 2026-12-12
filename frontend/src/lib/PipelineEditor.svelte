@@ -4,6 +4,7 @@
   import type { PresetData } from './api';
   import { stemDisplayName, stemIcon } from './types';
   import { icon, IconClose, IconSliders, IconPlus, IconChevronDown, IconSave, IconTrash, IconCircleCheck, IconPencil, IconLock, IconFolderOpen, IconStar, IconFactory } from './icons';
+  import Select from './Select.svelte';
 
   // ── Props ──
   interface Props {
@@ -478,34 +479,30 @@
               <div class="step-config-row">
                 <div class="config-group">
                   <label class="config-label" for="step-type-{step.id}">Tipo</label>
-                  <select
+                  <Select
                     id="step-type-{step.id}"
                     class="select"
                     value={categoryOfModel(step.model)}
-                    onchange={(e) => updateStepCategory(step.id, (e.target as HTMLSelectElement).value)}
-                  >
-                    {#each categories as category}
-                      <option value={category}>{category}</option>
-                    {/each}
-                  </select>
+                    options={categories.map((category) => ({ value: category, label: category }))}
+                    onchange={(v) => updateStepCategory(step.id, v)}
+                  />
                 </div>
 
                 <div class="config-group">
                   <label class="config-label" for="step-model-{step.id}">Modelo</label>
-                  <select
+                  <Select
                     id="step-model-{step.id}"
                     class="select"
                     value={step.model}
-                    onchange={(e) => updateStepModel(step.id, (e.target as HTMLSelectElement).value)}
-                  >
-                    {#each [...groupByCategory(allModels.filter((m) => m.category === categoryOfModel(step.model))).entries()] as [cat, models]}
-                      <optgroup label={cat}>
-                        {#each models as m}
-                          <option value={m.installed_name}>{m.display_name || m.installed_name}</option>
-                        {/each}
-                      </optgroup>
-                    {/each}
-                  </select>
+                    groups={[...groupByCategory(allModels.filter((m) => m.category === categoryOfModel(step.model))).entries()].map(([cat, models]) => ({
+                      label: cat,
+                      options: models.map((m) => ({
+                        value: m.installed_name ?? '',
+                        label: m.display_name || m.installed_name || '',
+                      })),
+                    }))}
+                    onchange={(v) => updateStepModel(step.id, v)}
+                  />
                 </div>
               </div>
 
@@ -591,15 +588,18 @@
             {/if}
             {#if savedPresets.length > 0}
               <div class="preset-select-row">
-                <select
+                <Select
                   class="select"
                   bind:value={selectedPreset}
-                >
-                  <option value="">-- Seleccionar preset --</option>
-                  {#each savedPresets as p}
-                    <option value={p.name}>{p.name}{#if p.locked} {@html IconLock}{/if}</option>
-                  {/each}
-                </select>
+                  options={[
+                    { value: '', label: '-- Seleccionar preset --' },
+                    ...savedPresets.map((p) => ({
+                      value: p.name,
+                      label: p.name,
+                      icon: p.locked ? IconLock : undefined,
+                    })),
+                  ]}
+                />
                 <button
                   class="btn-load"
                   onclick={() => loadPresetIntoEditor(selectedPreset)}
@@ -762,18 +762,9 @@
     border-color: var(--accent);
   }
 
-  .select {
+  :global(.select) {
     font-size: 0.9rem;
     min-width: 180px;
-  }
-
-  .select optgroup {
-    font-weight: 600;
-    font-style: normal;
-  }
-
-  .select option {
-    padding: 0.3rem;
   }
 
   .hint {
@@ -1079,7 +1070,7 @@
     align-items: center;
   }
 
-  .preset-select-row .select {
+  .preset-select-row :global(.select) {
     flex: 1;
   }
 

@@ -3,6 +3,7 @@
   import { getStorageConfig, setStorageConfig, setExportDir, setConfigDir, cleanExports, type StorageConfig } from './api';
   import { getApiBase } from './runtimeConfig';
   import { IconRefresh, IconTrash, IconFolder, IconCircleCheck, IconTriangleAlert, IconInfo } from './icons';
+  import Select from './Select.svelte';
 
   interface FolderUsage {
     files: number;
@@ -390,12 +391,14 @@
         -->
         <div class="candidate-picker">
           <span class="root-label">Elegir carpeta…</span>
-          <select onchange={(e) => chooseCandidate(e.currentTarget.value)} disabled={savingRoot}>
-            <option value="">-- selecciona una carpeta visible --</option>
-            {#each config.candidates as candidate}
-              <option value={candidate}>{candidate}</option>
-            {/each}
-          </select>
+          <Select
+            options={[
+              { value: '', label: '-- selecciona una carpeta visible --' },
+              ...config.candidates.map((candidate) => ({ value: candidate, label: candidate })),
+            ]}
+            onchange={(v) => chooseCandidate(v)}
+            disabled={savingRoot}
+          />
           <p class="storage-hint">
             En la app empaquetada este selector se sustituirá por el explorador nativo.
             Desde navegador solo están disponibles las rutas visibles para el backend.
@@ -476,12 +479,14 @@
 
         <div class="candidate-picker">
           <span class="root-label">Carpetas visibles</span>
-          <select onchange={(e) => chooseExportCandidate(e.currentTarget.value)} disabled={savingExport}>
-            <option value="">-- selecciona una carpeta visible --</option>
-            {#each config.candidates as candidate}
-              <option value={candidate}>{candidate}</option>
-            {/each}
-          </select>
+          <Select
+            options={[
+              { value: '', label: '-- selecciona una carpeta visible --' },
+              ...config.candidates.map((candidate) => ({ value: candidate, label: candidate })),
+            ]}
+            onchange={(v) => chooseExportCandidate(v)}
+            disabled={savingExport}
+          />
           <button class="btn-secondary" onclick={useDefaultExportDir} disabled={savingExport}>
             Usar carpeta por defecto
           </button>
@@ -562,12 +567,14 @@
 
         <div class="candidate-picker">
           <span class="root-label">Carpetas visibles</span>
-          <select onchange={(e) => chooseConfigCandidate(e.currentTarget.value)} disabled={savingConfig}>
-            <option value="">-- selecciona una carpeta visible --</option>
-            {#each config.candidates as candidate}
-              <option value={candidate}>{candidate}</option>
-            {/each}
-          </select>
+          <Select
+            options={[
+              { value: '', label: '-- selecciona una carpeta visible --' },
+              ...config.candidates.map((candidate) => ({ value: candidate, label: candidate })),
+            ]}
+            onchange={(v) => chooseConfigCandidate(v)}
+            disabled={savingConfig}
+          />
           <p class="storage-hint">
             En la app empaquetada este selector se sustituirá por el explorador nativo.
             Desde navegador solo están disponibles las rutas visibles para el backend.
@@ -825,7 +832,7 @@
     gap: 6px;
   }
 
-  .candidate-picker select {
+  .candidate-picker :global(.select-trigger) {
     font-size: 13px;
   }
 

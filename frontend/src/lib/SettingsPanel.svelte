@@ -9,6 +9,7 @@
   import StoragePanel from './StoragePanel.svelte';
   import { IconModel, IconDownload, IconPresets, IconLogs, IconClose, IconRefresh, IconSettings, IconExport, IconTrash, IconCircle, IconSliders } from './icons';
   import { getApiBase } from './runtimeConfig';
+  import Select from './Select.svelte';
 
   interface Props {
     subtab?: string;
@@ -189,16 +190,17 @@
             <button class="log-tab" class:active={logTab === 'services'} onclick={() => { logTab = 'services'; loadServiceLogs(); }}>Servicios</button>
           </div>
           {#if logTab === 'services'}
-            <select
-              value={serviceLogLimit}
-              onchange={(e) => serviceLogLimit = parseInt((e.target as HTMLSelectElement).value)}
+            <Select
+              value={String(serviceLogLimit)}
+              options={[
+                { value: '50', label: 'Últimos 50' },
+                { value: '100', label: 'Últimos 100' },
+                { value: '500', label: 'Últimos 500' },
+                { value: '0', label: 'Todos' },
+              ]}
+              onchange={(v) => (serviceLogLimit = parseInt(v))}
               class="log-filter"
-            >
-              <option value={50}>Últimos 50</option>
-              <option value={100}>Últimos 100</option>
-              <option value={500}>Últimos 500</option>
-              <option value={0}>Todos</option>
-            </select>
+            />
           {/if}
           <button class="btn-refresh" onclick={() => logTab === 'events' ? loadLogs() : loadServiceLogs()} title="Refrescar">{@html IconRefresh}</button>
         </div>
@@ -422,7 +424,7 @@
     color: var(--accent-light);
   }
 
-  .log-filter {
+  :global(.log-filter) {
     font-size: 12px;
   }
 

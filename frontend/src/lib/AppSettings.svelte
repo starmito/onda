@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { IconInfo, IconSave, IconCheck, IconTriangleAlert } from './icons';
+  import Select from './Select.svelte';
   import {
     defaultLocalUrl,
     isTauri,
@@ -136,15 +137,16 @@
       <div class="form">
         <label class="field">
           <span class="field-label">Modo</span>
-          <select
+          <Select
             class="text-input"
             value={mode}
-            onchange={(e) => handleModeChange((e.target as HTMLSelectElement).value)}
+            options={[
+              { value: 'local', label: 'Local' },
+              { value: 'server', label: 'Servidor' },
+            ]}
+            onchange={(v) => handleModeChange(v)}
             disabled={saving || !native}
-          >
-            <option value="local">Local</option>
-            <option value="server">Servidor</option>
-          </select>
+          />
         </label>
 
         <p class="mode-hint">

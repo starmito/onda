@@ -17,6 +17,7 @@
   } from './api';
   import type { TempoGridResponse, PitchStemEntry, InputEntry, DAWSongDeleteResult } from './api';
   import { IconSkipBack, IconSkipForward, IconPlay, IconPause, IconSquare, IconChevronDown, IconTrash } from './icons';
+  import Select from './Select.svelte';
   import { effectiveTrackVolume, anyTrackSolo } from './playerStore.svelte';
 
   type RegionLike = { start: number; end: number };
@@ -873,16 +874,27 @@
       </div>
 
       <div class="toolbar-group export-group">
-        <select class="format-select" bind:value={exportFormat} disabled={!isReady || isProcessing}>
-          <option value="wav">WAV</option>
-          <option value="mp3">MP3</option>
-          <option value="flac">FLAC</option>
-        </select>
-        <select class="format-select" bind:value={exportBitrate} disabled={!isReady || isProcessing} title="Calidad MP3">
-          <option value="128k">128 kbps</option>
-          <option value="192k">192 kbps</option>
-          <option value="320k">320 kbps</option>
-        </select>
+        <Select
+          class="format-select"
+          bind:value={exportFormat}
+          options={[
+            { value: 'wav', label: 'WAV' },
+            { value: 'mp3', label: 'MP3' },
+            { value: 'flac', label: 'FLAC' },
+          ]}
+          disabled={!isReady || isProcessing}
+        />
+        <Select
+          class="format-select"
+          bind:value={exportBitrate}
+          options={[
+            { value: '128k', label: '128 kbps' },
+            { value: '192k', label: '192 kbps' },
+            { value: '320k', label: '320 kbps' },
+          ]}
+          disabled={!isReady || isProcessing}
+          title="Calidad MP3"
+        />
         <button
           class="btn"
           onclick={handleExport}
@@ -1325,7 +1337,7 @@
     gap: 0.3rem;
   }
 
-  .format-select {
+  :global(.format-select) {
     font-size: 0.85rem;
   }
 
