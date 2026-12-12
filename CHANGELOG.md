@@ -8,6 +8,7 @@
 
 ### Añadido
 
+- ui: Componente Select propio y migracion de desplegables <!-- c:9fdec7a -->
 - app: Normaliza los ajustes de inferencia y defiende el modo local <!-- c:f277784 -->
 - settings: Mueve el servidor de inferencia a Sistema con modo local/servidor <!-- c:b59b68c -->
 - settings: Puente de configuracion runtime y pantalla Aplicacion <!-- c:b356411 -->
