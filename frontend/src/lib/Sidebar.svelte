@@ -28,6 +28,7 @@
 
 	const staticItems = [
 		{ id: 'pitch',       name: 'Cambiar Tono',        icon: IconTone },
+		{ id: 'editor',      name: 'Editar Audio',        icon: IconDAW },
 		{ id: 'export',      name: 'Unir y exportar',     icon: IconExport },
 		{ id: 'bpm',         name: 'Detectar velocidad',  icon: IconBPM },
 		{ id: 'daw',         name: 'DAW',                 icon: IconDAW },

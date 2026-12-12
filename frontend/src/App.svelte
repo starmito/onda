@@ -6,6 +6,7 @@
   import SettingsPanel from './lib/SettingsPanel.svelte';
   import PlaceholderPage from './lib/PlaceholderPage.svelte';
   import DAWWorkspace from './lib/DAWWorkspace.svelte';
+  import EditAudioPage from './lib/EditAudioPage.svelte';
   import MIDIPage from './lib/MIDIPage.svelte';
   import SpectrogramPage from './lib/SpectrogramPage.svelte';
   import BpmPage from './lib/BpmPage.svelte';
@@ -1124,6 +1125,8 @@
           <PitchPage results={results} onResultsChange={handleRefreshResults} />
         {:else if activeTab === 'daw'}
           <DAWWorkspace onError={(msg) => showToast(msg, 'error')} />
+        {:else if activeTab === 'editor'}
+          <EditAudioPage onnotify={(msg, type) => showToast(msg, type === 'error' ? 'error' : 'success')} />
         {:else if activeTab === 'midi'}
           <MIDIPage />
         {:else if activeTab === 'spectrogram'}

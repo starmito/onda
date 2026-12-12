@@ -348,6 +348,12 @@ func NewServer(addr string) *http.Server {
 	s.mux.HandleFunc("POST /api/daw/midi/export", s.handleMidiExport)
 	s.mux.HandleFunc("GET /api/daw/midi/devices", s.handleMidiDevices)
 	s.mux.HandleFunc("GET /api/daw/audio", s.handleServeAudio)
+	// Edit Audio (F1): sources listing and project persistence.
+	s.mux.HandleFunc("GET /api/edit-audio/sources", s.handleEditAudioSources)
+	s.mux.HandleFunc("GET /api/edit-audio/projects", s.handleEditAudioProjects)
+	s.mux.HandleFunc("POST /api/edit-audio/projects", s.handleEditAudioProjects)
+	s.mux.HandleFunc("GET /api/edit-audio/projects/{id}", s.handleEditAudioProjectByID)
+	s.mux.HandleFunc("PUT /api/edit-audio/projects/{id}", s.handleEditAudioProjectByID)
 	s.mux.HandleFunc("GET /api/pitch/{song}", s.handleListPitchSubgroups)
 	s.mux.HandleFunc("DELETE /api/pitch/{song}/{pitch}", s.handleDeletePitchSubgroup)
 	s.mux.HandleFunc("DELETE /api/pitch/{song}/{pitch}/{file}", s.handleDeletePitchStem)
@@ -444,7 +450,7 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 			} else {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 			}
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		}
 

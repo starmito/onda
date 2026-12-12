@@ -77,19 +77,10 @@ func isExportFileNameForSong(song, name string) bool {
 	return isRegisteredExport(song, name)
 }
 
-// handleListStems returns all audio stems under output/.
-// GET /api/daw/stems
-func (s *Server) handleListStems(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		json.NewEncoder(w).Encode(map[string]string{
-			"error": fmt.Sprintf("method %s not allowed", r.Method),
-		})
-		return
-	}
-
-	projectRoot := resolveProjectRoot()
+// collectStemsCatalog scans output/ and returns every song's original stems and
+// every pitch-shifted subgroup. It is shared by the DAW stem listing and the
+// Edit Audio sources endpoint so both views read from the same scan.
+func collectStemsCatalog(projectRoot string) StemsResponse {
 	outputDir := filepath.Join(projectRoot, "output")
 
 	resp := StemsResponse{
@@ -191,6 +182,23 @@ func (s *Server) handleListStems(w http.ResponseWriter, r *http.Request) {
 		}
 		return resp.Pitch[i].Stem < resp.Pitch[j].Stem
 	})
+
+	return resp
+}
+
+// handleListStems returns all audio stems under output/.
+// GET /api/daw/stems
+func (s *Server) handleListStems(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(map[string]string{
+			"error": fmt.Sprintf("method %s not allowed", r.Method),
+		})
+		return
+	}
+
+	resp := collectStemsCatalog(resolveProjectRoot())
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
