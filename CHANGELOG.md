@@ -8,6 +8,7 @@
 
 ### Añadido
 
+- app: Listas y altas locales de entradas y resultados <!-- c:485693b -->
 - ui: Almacenamiento local en Ajustes y DAW sin selector de carpeta <!-- c:791d123 -->
 - ui: DAW lista e importa grupos locales sin red <!-- c:c8cfaff -->
 - audio: Importa grupos de stems desde el disco local <!-- c:9046494 -->
