@@ -1,4 +1,4 @@
-export const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '';
+import { getApiBase } from './runtimeConfig';
 
 // Structured error returned by DAW audio endpoints when the source file is missing.
 export interface DAWErrorResponse {
@@ -131,23 +131,23 @@ export interface ModelUploadResponse {
 }
 
 export function downloadUrl(song: string, file: string): string {
-  return `${API_BASE}/api/files/${encodeURIComponent(song)}/${encodeURIComponent(file)}`;
+  return `${getApiBase()}/api/files/${encodeURIComponent(song)}/${encodeURIComponent(file)}`;
 }
 
 export function pitchInputDownloadUrl(filename: string): string {
-  return `${API_BASE}/input_rubberband/${encodeURIComponent(filename)}`;
+  return `${getApiBase()}/input_rubberband/${encodeURIComponent(filename)}`;
 }
 
 export function pitchDownloadUrl(song: string, pitch: number, file: string): string {
   const pitchStr = pitch > 0 ? '+' + pitch : String(pitch);
-  return `${API_BASE}/api/pitch/files/${encodeURIComponent(song)}/${encodeURIComponent(pitchStr)}/${encodeURIComponent(file)}`;
+  return `${getApiBase()}/api/pitch/files/${encodeURIComponent(song)}/${encodeURIComponent(pitchStr)}/${encodeURIComponent(file)}`;
 }
 
 export async function uploadAudio(file: File): Promise<UploadResponse> {
   try {
     const formData = new FormData();
     formData.append('file', file);
-    const res = await fetch(`${API_BASE}/api/upload`, {
+    const res = await fetch(`${getApiBase()}/api/upload`, {
       method: 'POST',
       body: formData,
     });
@@ -167,7 +167,7 @@ export async function uploadPitchAudio(file: File): Promise<UploadResponse> {
   try {
     const formData = new FormData();
     formData.append('file', file);
-    const res = await fetch(`${API_BASE}/api/upload/pitch`, {
+    const res = await fetch(`${getApiBase()}/api/upload/pitch`, {
       method: 'POST',
       body: formData,
     });
@@ -185,7 +185,7 @@ export async function uploadPitchAudio(file: File): Promise<UploadResponse> {
 
 export async function getHealth(): Promise<HealthResponse> {
   try {
-    const res = await fetch(`${API_BASE}/api/health`);
+    const res = await fetch(`${getApiBase()}/api/health`);
     if (!res.ok) {
       throw new Error(`Health check failed with status ${res.status}: ${res.statusText}`);
     }
@@ -210,7 +210,7 @@ export interface WhatsNewResponse {
 }
 
 export async function getWhatsNew(): Promise<WhatsNewResponse> {
-  const res = await fetch(`${API_BASE}/api/whatsnew`);
+  const res = await fetch(`${getApiBase()}/api/whatsnew`);
   if (!res.ok) {
     throw new Error(`WhatsNew request failed with status ${res.status}: ${res.statusText}`);
   }
@@ -236,7 +236,7 @@ export async function separateAudio(opts: SeparateOptions): Promise<SeparateResp
     if (opts.force_ram) {
       body.force_ram = true;
     }
-    const res = await fetch(`${API_BASE}/api/separate`, {
+    const res = await fetch(`${getApiBase()}/api/separate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -255,7 +255,7 @@ export async function separateAudio(opts: SeparateOptions): Promise<SeparateResp
 
 export async function getStatus(): Promise<StatusResponse> {
   try {
-    const res = await fetch(`${API_BASE}/api/status`);
+    const res = await fetch(`${getApiBase()}/api/status`);
     if (!res.ok) {
       throw new Error(`Status check failed with status ${res.status}: ${res.statusText}`);
     }
@@ -269,7 +269,7 @@ export async function getStatus(): Promise<StatusResponse> {
 }
 
 export async function deleteSong(song: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/files/${encodeURIComponent(song)}`, {
+  const res = await fetch(`${getApiBase()}/api/files/${encodeURIComponent(song)}`, {
     method: 'DELETE',
   });
   if (!res.ok) {
@@ -279,7 +279,7 @@ export async function deleteSong(song: string): Promise<void> {
 
 export async function deleteStem(song: string, name: string): Promise<void> {
   const res = await fetch(
-    `${API_BASE}/api/delete?file=${encodeURIComponent(song + '/' + name)}`,
+    `${getApiBase()}/api/delete?file=${encodeURIComponent(song + '/' + name)}`,
     { method: 'DELETE' },
   );
   if (!res.ok) {
@@ -318,7 +318,7 @@ export function modelIdentifier(model: LocalModel): string {
 }
 
 export async function getLocalModels(): Promise<LocalModelsResponse> {
-  const res = await fetch(`${API_BASE}/api/models/list`);
+  const res = await fetch(`${getApiBase()}/api/models/list`);
   if (!res.ok) {
     throw new Error(`Model list failed with status ${res.status}: ${res.statusText}`);
   }
@@ -364,7 +364,7 @@ export async function downloadModel(
   if (filename) body.filename = filename;
   if (options.targetDir) body.target_dir = options.targetDir;
   if (options.extraFiles && options.extraFiles.length > 0) body.extra_files = options.extraFiles;
-  const res = await fetch(`${API_BASE}/api/models/download`, {
+  const res = await fetch(`${getApiBase()}/api/models/download`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -381,7 +381,7 @@ export async function downloadModelDirect(
   category?: string,
 ): Promise<DownloadModelResponse> {
   const body: DownloadModelRequest = { source: 'direct', url, filename, category };
-  const res = await fetch(`${API_BASE}/api/models/download`, {
+  const res = await fetch(`${getApiBase()}/api/models/download`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -397,7 +397,7 @@ export async function getDownloadStatus(
   opts: { byUrl?: boolean } = {},
 ): Promise<DownloadStatusResponse> {
   const param = opts.byUrl ? 'url' : 'repo';
-  const res = await fetch(`${API_BASE}/api/models/download/status?${param}=${encodeURIComponent(key)}`);
+  const res = await fetch(`${getApiBase()}/api/models/download/status?${param}=${encodeURIComponent(key)}`);
   if (!res.ok) {
     throw new Error(`Download status fetch failed with status ${res.status}: ${res.statusText}`);
   }
@@ -409,7 +409,7 @@ export async function cancelDownload(
   opts: { byUrl?: boolean } = {},
 ): Promise<DownloadStatusResponse> {
   const param = opts.byUrl ? 'url' : 'repo';
-  const res = await fetch(`${API_BASE}/api/models/download?${param}=${encodeURIComponent(key)}`, {
+  const res = await fetch(`${getApiBase()}/api/models/download?${param}=${encodeURIComponent(key)}`, {
     method: 'DELETE',
   });
   if (!res.ok) {
@@ -423,7 +423,7 @@ export async function uploadModel(files: File[]): Promise<ModelUploadResponse> {
   for (const file of files) {
     formData.append('files', file);
   }
-  const res = await fetch(`${API_BASE}/api/models/upload`, {
+  const res = await fetch(`${getApiBase()}/api/models/upload`, {
     method: 'POST',
     body: formData,
   });
@@ -435,7 +435,7 @@ export async function uploadModel(files: File[]): Promise<ModelUploadResponse> {
 }
 
 export async function getUploadedModels(): Promise<LocalModelsResponse> {
-  const res = await fetch(`${API_BASE}/api/models/uploads`);
+  const res = await fetch(`${getApiBase()}/api/models/uploads`);
   if (!res.ok) {
     throw new Error(`Uploaded models fetch failed with status ${res.status}: ${res.statusText}`);
   }
@@ -457,7 +457,7 @@ export interface GpuInfo {
 }
 
 export async function getGpuInfo(): Promise<GpuInfo> {
-  const res = await fetch(`${API_BASE}/api/gpu/info`);
+  const res = await fetch(`${getApiBase()}/api/gpu/info`);
   if (!res.ok) {
     throw new Error(`Failed to fetch GPU info (status ${res.status}): ${res.statusText}`);
   }
@@ -465,7 +465,7 @@ export async function getGpuInfo(): Promise<GpuInfo> {
 }
 
 export async function startBackend(): Promise<BackendActionResponse> {
-  const res = await fetch(`${API_BASE}/api/backend/start`, { method: 'POST' });
+  const res = await fetch(`${getApiBase()}/api/backend/start`, { method: 'POST' });
   if (!res.ok) {
     throw new Error(`Backend start failed (${res.status}): ${res.statusText}`);
   }
@@ -473,7 +473,7 @@ export async function startBackend(): Promise<BackendActionResponse> {
 }
 
 export async function restartBackend(): Promise<BackendActionResponse> {
-  const res = await fetch(`${API_BASE}/api/backend/restart`, { method: 'POST' });
+  const res = await fetch(`${getApiBase()}/api/backend/restart`, { method: 'POST' });
   if (!res.ok) {
     throw new Error(`Backend restart failed (${res.status}): ${res.statusText}`);
   }
@@ -481,7 +481,7 @@ export async function restartBackend(): Promise<BackendActionResponse> {
 }
 
 export async function stopBackend(): Promise<BackendActionResponse> {
-  const res = await fetch(`${API_BASE}/api/backend/stop`, { method: 'POST' });
+  const res = await fetch(`${getApiBase()}/api/backend/stop`, { method: 'POST' });
   if (!res.ok) {
     throw new Error(`Backend stop failed (${res.status}): ${res.statusText}`);
   }
@@ -535,7 +535,7 @@ export interface QueueStatusResponse {
 
 export async function getQueueStatus(): Promise<QueueStatusResponse> {
   try {
-    const res = await fetch(`${API_BASE}/api/queue/status`);
+    const res = await fetch(`${getApiBase()}/api/queue/status`);
     if (!res.ok) {
       throw new Error(`Queue status failed with status ${res.status}: ${res.statusText}`);
     }
@@ -549,7 +549,7 @@ export async function getQueueStatus(): Promise<QueueStatusResponse> {
 }
 
 export async function clearQueue(): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/queue`, { method: 'DELETE' });
+  const res = await fetch(`${getApiBase()}/api/queue`, { method: 'DELETE' });
   if (!res.ok) {
     throw new Error(`Queue clear failed with status ${res.status}: ${res.statusText}`);
   }
@@ -566,7 +566,7 @@ export async function deleteQueueSong(song: string, inputName?: string): Promise
   const params = new URLSearchParams();
   params.set('delete_files', '1');
   if (inputName) params.set('input', inputName);
-  const res = await fetch(`${API_BASE}/api/queue/${encodeURIComponent(song)}?${params.toString()}`, {
+  const res = await fetch(`${getApiBase()}/api/queue/${encodeURIComponent(song)}?${params.toString()}`, {
     method: 'DELETE',
   });
   if (!res.ok) {
@@ -576,7 +576,7 @@ export async function deleteQueueSong(song: string, inputName?: string): Promise
 }
 
 export async function cancelQueue(): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE}/api/queue/cancel`, {
+  const res = await fetch(`${getApiBase()}/api/queue/cancel`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({}),
@@ -606,7 +606,7 @@ export interface ProcessStatus {
 }
 
 export async function getProcessesStatus(): Promise<ProcessStatus> {
-  const res = await fetch(`${API_BASE}/api/processes/status`);
+  const res = await fetch(`${getApiBase()}/api/processes/status`);
   if (!res.ok) {
     throw new Error(`Processes status failed with status ${res.status}: ${res.statusText}`);
   }
@@ -621,7 +621,7 @@ export interface ResultsGroup {
 
 export async function getResults(): Promise<ResultsGroup[]> {
   try {
-    const res = await fetch(`${API_BASE}/api/results`);
+    const res = await fetch(`${getApiBase()}/api/results`);
     if (!res.ok) {
       throw new Error(`Results fetch failed with status ${res.status}: ${res.statusText}`);
     }
@@ -646,7 +646,7 @@ export interface InputEntry {
 export async function getInputs(include?: 'input' | 'daw-data' | 'all'): Promise<InputEntry[]> {
   try {
     const qs = include ? `?include=${encodeURIComponent(include)}` : '';
-    const res = await fetch(`${API_BASE}/api/inputs${qs}`);
+    const res = await fetch(`${getApiBase()}/api/inputs${qs}`);
     if (!res.ok) {
       throw new Error(`Inputs fetch failed with status ${res.status}: ${res.statusText}`);
     }
@@ -660,7 +660,7 @@ export async function getInputs(include?: 'input' | 'daw-data' | 'all'): Promise
 }
 
 export async function deleteInput(name: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/inputs/${encodeURIComponent(name)}`, {
+  const res = await fetch(`${getApiBase()}/api/inputs/${encodeURIComponent(name)}`, {
     method: 'DELETE',
   });
   if (!res.ok) {
@@ -669,7 +669,7 @@ export async function deleteInput(name: string): Promise<void> {
 }
 
 export async function deletePitchUpload(name: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/uploads/pitch/${encodeURIComponent(name)}`, {
+  const res = await fetch(`${getApiBase()}/api/uploads/pitch/${encodeURIComponent(name)}`, {
     method: 'DELETE',
   });
   if (!res.ok) {
@@ -709,7 +709,7 @@ export interface ModelFlagsResponse {
 }
 
 export async function getModelConfig(modelName: string): Promise<ModelFlagsResponse> {
-  const res = await fetch(`${API_BASE}/api/models/${encodeURIComponent(modelName)}/config`);
+  const res = await fetch(`${getApiBase()}/api/models/${encodeURIComponent(modelName)}/config`);
   if (!res.ok) {
     throw new Error(`Failed to fetch model config (${res.status}): ${res.statusText}`);
   }
@@ -720,7 +720,7 @@ export async function setModelConfig(
   flags: Record<string, number | string>,
   modelName: string,
 ): Promise<{ ok: string; detail: string }> {
-  const res = await fetch(`${API_BASE}/api/models/${encodeURIComponent(modelName)}/config`, {
+  const res = await fetch(`${getApiBase()}/api/models/${encodeURIComponent(modelName)}/config`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ flags }),
@@ -770,7 +770,7 @@ export interface HfCatalogResponse {
 
 export async function getModelCatalog(): Promise<UVRModelEntry[]> {
   try {
-    const res = await fetch(`${API_BASE}/api/models/catalog`);
+    const res = await fetch(`${getApiBase()}/api/models/catalog`);
     if (!res.ok) {
       throw new Error(`Catalog fetch failed with status ${res.status}: ${res.statusText}`);
     }
@@ -782,7 +782,7 @@ export async function getModelCatalog(): Promise<UVRModelEntry[]> {
 }
 
 export async function getHfCatalog(): Promise<HfCatalogResponse> {
-  const res = await fetch(`${API_BASE}/api/models/catalog/hf`);
+  const res = await fetch(`${getApiBase()}/api/models/catalog/hf`);
   if (!res.ok) {
     throw new Error(`HF catalog fetch failed with status ${res.status}: ${res.statusText}`);
   }
@@ -801,7 +801,7 @@ export interface DemucsCatalogEntry {
 }
 
 export async function getDemucsCatalog(): Promise<DemucsCatalogEntry[]> {
-  const res = await fetch(`${API_BASE}/api/models/catalog/demucs`);
+  const res = await fetch(`${getApiBase()}/api/models/catalog/demucs`);
   if (!res.ok) {
     throw new Error(`Demucs catalog fetch failed with status ${res.status}: ${res.statusText}`);
   }
@@ -814,7 +814,7 @@ export interface DeleteModelResponse {
 }
 
 export async function deleteModel(name: string): Promise<DeleteModelResponse> {
-  const res = await fetch(`${API_BASE}/api/models/${encodeURIComponent(name)}`, {
+  const res = await fetch(`${getApiBase()}/api/models/${encodeURIComponent(name)}`, {
     method: 'DELETE',
   });
   if (!res.ok) {
@@ -846,13 +846,13 @@ export interface PresetData {
 }
 
 export async function getPresets(): Promise<Record<string, PresetData>> {
-  const res = await fetch(`${API_BASE}/api/presets`);
+  const res = await fetch(`${getApiBase()}/api/presets`);
   if (!res.ok) throw new Error(`Failed to fetch presets: ${res.status}`);
   return res.json();
 }
 
 export async function savePreset(preset: PresetData): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/presets`, {
+  const res = await fetch(`${getApiBase()}/api/presets`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(preset),
@@ -861,20 +861,20 @@ export async function savePreset(preset: PresetData): Promise<void> {
 }
 
 export async function deletePreset(name: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/presets/${encodeURIComponent(name)}`, {
+  const res = await fetch(`${getApiBase()}/api/presets/${encodeURIComponent(name)}`, {
     method: 'DELETE',
   });
   if (!res.ok) throw new Error(`Failed to delete preset: ${res.status}`);
 }
 
 export async function getDefaultPreset(): Promise<{name: string} | null> {
-  const res = await fetch(`${API_BASE}/api/presets/default`);
+  const res = await fetch(`${getApiBase()}/api/presets/default`);
   if (!res.ok) return null;
   return res.json();
 }
 
 export async function setDefaultPreset(name: string): Promise<void> {
-  await fetch(`${API_BASE}/api/presets/default`, {
+  await fetch(`${getApiBase()}/api/presets/default`, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({name}),
@@ -882,7 +882,7 @@ export async function setDefaultPreset(name: string): Promise<void> {
 }
 
 export async function restoreDefaultPresets(): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/presets/restore-defaults`, {
+  const res = await fetch(`${getApiBase()}/api/presets/restore-defaults`, {
     method: 'POST',
   });
   if (!res.ok) throw new Error(`Failed to restore default presets: ${res.status}`);
@@ -895,7 +895,7 @@ export interface PitchResponse {
 }
 
 export async function pitchStems(song: string, pitch: number): Promise<PitchResponse> {
-  const res = await fetch(`${API_BASE}/api/pitch`, {
+  const res = await fetch(`${getApiBase()}/api/pitch`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ song, pitch }),
@@ -905,7 +905,7 @@ export async function pitchStems(song: string, pitch: number): Promise<PitchResp
 }
 
 export async function pitchFile(file: string, pitch: number): Promise<PitchResponse> {
-  const res = await fetch(`${API_BASE}/api/pitch/file`, {
+  const res = await fetch(`${getApiBase()}/api/pitch/file`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ file, pitch }),
@@ -921,7 +921,7 @@ export interface PitchUpload {
 }
 
 export async function getPitchUploads(): Promise<PitchUpload[]> {
-  const res = await fetch(`${API_BASE}/api/uploads/pitch`);
+  const res = await fetch(`${getApiBase()}/api/uploads/pitch`);
   if (!res.ok) return [];
   return res.json();
 }
@@ -932,14 +932,14 @@ export interface PitchSubgroup {
 }
 
 export async function getPitchSubgroups(song: string, signal?: AbortSignal): Promise<PitchSubgroup[]> {
-  const res = await fetch(`${API_BASE}/api/pitch/${encodeURIComponent(song)}`, { signal });
+  const res = await fetch(`${getApiBase()}/api/pitch/${encodeURIComponent(song)}`, { signal });
   if (!res.ok) return [];
   return res.json();
 }
 
 export async function deletePitchSubgroup(song: string, pitch: number): Promise<void> {
   const pitchStr = pitch > 0 ? '+' + pitch : String(pitch);
-  const res = await fetch(`${API_BASE}/api/pitch/${encodeURIComponent(song)}/${encodeURIComponent(pitchStr)}`, {
+  const res = await fetch(`${getApiBase()}/api/pitch/${encodeURIComponent(song)}/${encodeURIComponent(pitchStr)}`, {
     method: 'DELETE',
   });
   if (!res.ok) throw new Error(`Failed to delete pitch subgroup: ${res.status}`);
@@ -947,7 +947,7 @@ export async function deletePitchSubgroup(song: string, pitch: number): Promise<
 
 export async function deletePitchStem(song: string, pitch: number, fileName: string): Promise<void> {
   const pitchStr = pitch > 0 ? '+' + pitch : String(pitch);
-  const res = await fetch(`${API_BASE}/api/pitch/${encodeURIComponent(song)}/${encodeURIComponent(pitchStr)}/${encodeURIComponent(fileName)}`, {
+  const res = await fetch(`${getApiBase()}/api/pitch/${encodeURIComponent(song)}/${encodeURIComponent(pitchStr)}/${encodeURIComponent(fileName)}`, {
     method: 'DELETE',
   });
   if (!res.ok) throw new Error(`Failed to delete pitch stem: ${res.status}`);
@@ -970,7 +970,7 @@ export interface KeyResponse {
 export async function detectKey(file: File): Promise<KeyResponse> {
   const formData = new FormData();
   formData.append('file', file);
-  const res = await fetch(`${API_BASE}/api/key`, {
+  const res = await fetch(`${getApiBase()}/api/key`, {
     method: 'POST',
     body: formData,
   });
@@ -1003,7 +1003,7 @@ export interface TempoGridResponse {
 
 export async function getTempoGrid(file: string): Promise<TempoGridResponse> {
   return dawFetch(
-    `${API_BASE}/api/audio/tempo-grid?file=${encodeURIComponent(file)}`,
+    `${getApiBase()}/api/audio/tempo-grid?file=${encodeURIComponent(file)}`,
   );
 }
 
@@ -1015,7 +1015,7 @@ export interface TempoResponse {
 
 export async function detectBpm(file: string): Promise<TempoResponse> {
   return dawFetch(
-    `${API_BASE}/api/audio/tempo?file=${encodeURIComponent(file)}`,
+    `${getApiBase()}/api/audio/tempo?file=${encodeURIComponent(file)}`,
   );
 }
 
@@ -1028,7 +1028,7 @@ export interface TrimResponse {
 }
 
 export async function trimAudio(file: string, start: number, end: number): Promise<TrimResponse> {
-  return dawFetch(`${API_BASE}/api/audio/trim`, {
+  return dawFetch(`${getApiBase()}/api/audio/trim`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ file, start, end }),
@@ -1048,7 +1048,7 @@ export async function fadeAudio(
   start: number,
   duration: number,
 ): Promise<FadeResponse> {
-  return dawFetch(`${API_BASE}/api/audio/fade`, {
+  return dawFetch(`${getApiBase()}/api/audio/fade`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ file, type, start, duration }),
@@ -1073,7 +1073,7 @@ export async function exportAudio(
   if (bitrate) {
     body.bitrate = bitrate;
   }
-  return dawFetch(`${API_BASE}/api/audio/export`, {
+  return dawFetch(`${getApiBase()}/api/audio/export`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -1113,7 +1113,7 @@ export async function mergeStems(
   if (outputName) {
     body.outputName = outputName;
   }
-  const res = await fetch(`${API_BASE}/api/stems/merge`, {
+  const res = await fetch(`${getApiBase()}/api/stems/merge`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -1125,7 +1125,7 @@ export async function mergeStems(
 }
 
 export async function getExportProfiles(): Promise<AudioExportProfiles> {
-  const res = await fetch(`${API_BASE}/api/export/profiles`);
+  const res = await fetch(`${getApiBase()}/api/export/profiles`);
   if (!res.ok) {
     throw new Error(`Get export profiles failed with status ${res.status}: ${res.statusText}`);
   }
@@ -1135,7 +1135,7 @@ export async function getExportProfiles(): Promise<AudioExportProfiles> {
 export async function saveExportProfiles(
   profiles: AudioExportProfiles,
 ): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE}/api/export/profiles`, {
+  const res = await fetch(`${getApiBase()}/api/export/profiles`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(profiles),
@@ -1167,7 +1167,7 @@ export interface DAWImportResponse {
 }
 
 export async function listStems(): Promise<StemsResponse> {
-  const res = await fetch(`${API_BASE}/api/daw/stems`);
+  const res = await fetch(`${getApiBase()}/api/daw/stems`);
   if (!res.ok) {
     throw new Error(`List stems failed with status ${res.status}: ${res.statusText}`);
   }
@@ -1186,7 +1186,7 @@ export async function importStem(
   if (stem !== undefined) body.stem = stem;
   if (pitch !== undefined) body.pitch = pitch;
   if (file !== undefined) body.file = file;
-  const res = await fetch(`${API_BASE}/api/daw/import`, {
+  const res = await fetch(`${getApiBase()}/api/daw/import`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -1200,7 +1200,7 @@ export async function importStem(
 export async function uploadAudioDAW(file: File): Promise<DAWImportResponse> {
   const formData = new FormData();
   formData.append('file', file);
-  const res = await fetch(`${API_BASE}/api/daw/upload`, {
+  const res = await fetch(`${getApiBase()}/api/daw/upload`, {
     method: 'POST',
     body: formData,
   });
@@ -1218,7 +1218,7 @@ export interface DAWSongDeleteResult {
 }
 
 export async function deleteDawSong(song: string): Promise<DAWSongDeleteResult> {
-  const res = await fetch(`${API_BASE}/api/daw/songs/${encodeURIComponent(song)}`, {
+  const res = await fetch(`${getApiBase()}/api/daw/songs/${encodeURIComponent(song)}`, {
     method: 'DELETE',
   });
   if (!res.ok) {
@@ -1327,7 +1327,7 @@ export async function getVRAMCalculator(params: VRAMCalculatorParams): Promise<V
   if (params.jobs !== undefined && params.jobs > 0) {
     qs.set('jobs', String(params.jobs));
   }
-  const res = await fetch(`${API_BASE}/api/gpu/vram-calculator?${qs.toString()}`);
+  const res = await fetch(`${getApiBase()}/api/gpu/vram-calculator?${qs.toString()}`);
   if (!res.ok) {
     throw new Error(`VRAM calculator failed with status ${res.status}: ${res.statusText}`);
   }
@@ -1346,7 +1346,7 @@ export interface UISettings {
 
 export async function loadUISettings(): Promise<UISettings | null> {
   try {
-    const res = await fetch(`${API_BASE}/api/settings/ui`);
+    const res = await fetch(`${getApiBase()}/api/settings/ui`);
     if (!res.ok) return null;
     return (await res.json()) as UISettings;
   } catch {
@@ -1358,7 +1358,7 @@ export async function loadUISettings(): Promise<UISettings | null> {
 // stored settings, so callers can update only the fields they own.
 export async function saveUISettings(settings: Partial<UISettings>): Promise<void> {
   try {
-    await fetch(`${API_BASE}/api/settings/ui`, {
+    await fetch(`${getApiBase()}/api/settings/ui`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(settings),
@@ -1396,7 +1396,7 @@ export interface MidiDevice {
 }
 
 export async function midiParse(file: string): Promise<MidiParseResponse> {
-  const res = await fetch(`${API_BASE}/api/daw/midi/parse`, {
+  const res = await fetch(`${getApiBase()}/api/daw/midi/parse`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ file }),
@@ -1406,7 +1406,7 @@ export async function midiParse(file: string): Promise<MidiParseResponse> {
 }
 
 export async function midiExport(tracks: MidiTrack[], bpm: number): Promise<Blob> {
-  const res = await fetch(`${API_BASE}/api/daw/midi/export`, {
+  const res = await fetch(`${getApiBase()}/api/daw/midi/export`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ tracks, bpm }),
@@ -1416,7 +1416,7 @@ export async function midiExport(tracks: MidiTrack[], bpm: number): Promise<Blob
 }
 
 export async function midiDevices(): Promise<MidiDevice[]> {
-  const res = await fetch(`${API_BASE}/api/daw/midi/devices`);
+  const res = await fetch(`${getApiBase()}/api/daw/midi/devices`);
   if (!res.ok) return [];
   return (await res.json()) as MidiDevice[];
 }
@@ -1489,7 +1489,7 @@ export interface NoiseGateRequest {
 }
 
 export async function applyCompressor(req: CompressorRequest): Promise<EffectResponse> {
-  return dawFetch(`${API_BASE}/api/daw/compressor`, {
+  return dawFetch(`${getApiBase()}/api/daw/compressor`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -1497,7 +1497,7 @@ export async function applyCompressor(req: CompressorRequest): Promise<EffectRes
 }
 
 export async function applyReverb(req: ReverbRequest): Promise<EffectResponse> {
-  return dawFetch(`${API_BASE}/api/daw/reverb`, {
+  return dawFetch(`${getApiBase()}/api/daw/reverb`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -1505,7 +1505,7 @@ export async function applyReverb(req: ReverbRequest): Promise<EffectResponse> {
 }
 
 export async function applyDelay(req: DelayRequest): Promise<EffectResponse> {
-  return dawFetch(`${API_BASE}/api/daw/delay`, {
+  return dawFetch(`${getApiBase()}/api/daw/delay`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -1513,7 +1513,7 @@ export async function applyDelay(req: DelayRequest): Promise<EffectResponse> {
 }
 
 export async function applyChorus(req: ChorusRequest): Promise<EffectResponse> {
-  return dawFetch(`${API_BASE}/api/daw/chorus`, {
+  return dawFetch(`${getApiBase()}/api/daw/chorus`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -1521,7 +1521,7 @@ export async function applyChorus(req: ChorusRequest): Promise<EffectResponse> {
 }
 
 export async function applyFlanger(req: FlangerRequest): Promise<EffectResponse> {
-  return dawFetch(`${API_BASE}/api/daw/flanger`, {
+  return dawFetch(`${getApiBase()}/api/daw/flanger`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -1529,7 +1529,7 @@ export async function applyFlanger(req: FlangerRequest): Promise<EffectResponse>
 }
 
 export async function applyPhaser(req: PhaserRequest): Promise<EffectResponse> {
-  return dawFetch(`${API_BASE}/api/daw/phaser`, {
+  return dawFetch(`${getApiBase()}/api/daw/phaser`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -1537,7 +1537,7 @@ export async function applyPhaser(req: PhaserRequest): Promise<EffectResponse> {
 }
 
 export async function applyTremolo(req: TremoloRequest): Promise<EffectResponse> {
-  return dawFetch(`${API_BASE}/api/daw/tremolo`, {
+  return dawFetch(`${getApiBase()}/api/daw/tremolo`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -1545,7 +1545,7 @@ export async function applyTremolo(req: TremoloRequest): Promise<EffectResponse>
 }
 
 export async function applyNoiseGate(req: NoiseGateRequest): Promise<EffectResponse> {
-  return dawFetch(`${API_BASE}/api/daw/noisegate`, {
+  return dawFetch(`${getApiBase()}/api/daw/noisegate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -1579,7 +1579,7 @@ export interface StorageConfig {
 }
 
 export async function getStorageConfig(): Promise<StorageConfig> {
-  const res = await fetch(`${API_BASE}/api/storage/config`);
+  const res = await fetch(`${getApiBase()}/api/storage/config`);
   if (!res.ok) {
     throw new Error(`Storage config fetch failed with status ${res.status}: ${res.statusText}`);
   }
@@ -1587,7 +1587,7 @@ export async function getStorageConfig(): Promise<StorageConfig> {
 }
 
 export async function setStorageConfig(root: string): Promise<StorageConfig> {
-  const res = await fetch(`${API_BASE}/api/storage/config`, {
+  const res = await fetch(`${getApiBase()}/api/storage/config`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ root }),
@@ -1606,7 +1606,7 @@ export async function setStorageConfig(root: string): Promise<StorageConfig> {
 }
 
 export async function setExportDir(exportDir: string): Promise<StorageConfig> {
-  const res = await fetch(`${API_BASE}/api/storage/config`, {
+  const res = await fetch(`${getApiBase()}/api/storage/config`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ export_dir: exportDir }),
@@ -1631,7 +1631,7 @@ export interface CleanResponse {
 }
 
 export async function setConfigDir(configDir: string): Promise<StorageConfig> {
-  const res = await fetch(`${API_BASE}/api/storage/config`, {
+  const res = await fetch(`${getApiBase()}/api/storage/config`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ config_dir: configDir }),
@@ -1650,7 +1650,7 @@ export async function setConfigDir(configDir: string): Promise<StorageConfig> {
 }
 
 export async function cleanExports(): Promise<CleanResponse> {
-  const res = await fetch(`${API_BASE}/api/storage/exports/clean`, {
+  const res = await fetch(`${getApiBase()}/api/storage/exports/clean`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({}),
@@ -1690,7 +1690,7 @@ export interface EqResponse {
 }
 
 export async function applyEQ(req: EqRequest): Promise<EqResponse> {
-  return dawFetch(`${API_BASE}/api/daw/eq`, {
+  return dawFetch(`${getApiBase()}/api/daw/eq`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -1712,7 +1712,7 @@ export interface VRAMTestStatus {
 }
 
 export async function startVRAMTest(model: string, flags: Record<string, number | string>): Promise<{ id: string }> {
-  const res = await fetch(`${API_BASE}/api/models/${encodeURIComponent(model)}/vram-test`, {
+  const res = await fetch(`${getApiBase()}/api/models/${encodeURIComponent(model)}/vram-test`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ flags }),
@@ -1729,7 +1729,7 @@ export async function startVRAMTest(model: string, flags: Record<string, number 
 }
 
 export async function getVRAMTestStatus(): Promise<VRAMTestStatus> {
-  const res = await fetch(`${API_BASE}/api/models/vram-test/status`);
+  const res = await fetch(`${getApiBase()}/api/models/vram-test/status`);
   if (!res.ok) {
     throw new Error(`VRAM test status failed with status ${res.status}`);
   }

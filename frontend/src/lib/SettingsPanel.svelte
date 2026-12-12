@@ -7,8 +7,9 @@
   import SystemSettings from './SystemSettings.svelte';
   import ExportProfilesPanel from './ExportProfilesPanel.svelte';
   import StoragePanel from './StoragePanel.svelte';
-  import { IconModel, IconDownload, IconPresets, IconLogs, IconClose, IconRefresh, IconSettings, IconExport, IconTrash, IconCircle, IconSliders } from './icons';
-  import { API_BASE } from './api';
+  import AppSettings from './AppSettings.svelte';
+  import { IconModel, IconDownload, IconPresets, IconLogs, IconClose, IconRefresh, IconSettings, IconExport, IconTrash, IconCircle, IconSliders, IconOnda } from './icons';
+  import { getApiBase } from './runtimeConfig';
 
   interface Props {
     subtab?: string;
@@ -35,8 +36,8 @@
     serviceLogsLoading = true;
     try {
       const [eventsRes, svcRes] = await Promise.all([
-        fetch(`${API_BASE}/api/logs`),
-        fetch(`${API_BASE}/api/logs/services`)
+        fetch(`${getApiBase()}/api/logs`),
+        fetch(`${getApiBase()}/api/logs/services`)
       ]);
       const events = await eventsRes.json();
       const svcLogs = await svcRes.json();
@@ -49,7 +50,7 @@
 
   async function loadLogs() {
     try {
-      const res = await fetch(`${API_BASE}/api/logs`);
+      const res = await fetch(`${getApiBase()}/api/logs`);
       const allLogs = await res.json();
       logs = allLogs.filter((e: any) => !(e.service === 'pipeline' && e.level === 'info'));
     } catch {
@@ -165,6 +166,11 @@
       class:active={subtab === 'storage'}
       onclick={() => handleSubtabChange('storage')}
     >{@html IconTrash} <span>Almacenamiento</span></button>
+    <button
+      class="settings-tab"
+      class:active={subtab === 'app'}
+      onclick={() => handleSubtabChange('app')}
+    >{@html IconOnda} <span>Aplicación</span></button>
   </div>
 
   <!-- Body content -->
@@ -261,6 +267,10 @@
     {:else if subtab === 'storage'}
       <div class="subtab-content">
         <StoragePanel />
+      </div>
+    {:else if subtab === 'app'}
+      <div class="subtab-content">
+        <AppSettings />
       </div>
     {/if}
   </div>

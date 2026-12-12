@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { API_BASE, uploadPitchAudio, pitchInputDownloadUrl, pitchDownloadUrl, deletePitchUpload, pitchStems, pitchFile, downloadUrl, deleteStem as deleteStemApi, getPitchSubgroups, deletePitchSubgroup, deletePitchStem, getPitchUploads, deleteSong } from './api';
+  import { uploadPitchAudio, pitchInputDownloadUrl, pitchDownloadUrl, deletePitchUpload, pitchStems, pitchFile, downloadUrl, deleteStem as deleteStemApi, getPitchSubgroups, deletePitchSubgroup, deletePitchStem, getPitchUploads, deleteSong } from './api';
+  import { getApiBase } from './runtimeConfig';
   import type { ResultStem } from './types';
   import { detectStemType, stemIcon } from './types';
   import { icon, IconUpload, IconSkipBack, IconSkipForward, IconFolder, IconPlay, IconPause, IconSquare, IconDownload, IconTrash, IconHourglass, IconMusic, IconTriangleAlert } from './icons';
@@ -1737,7 +1738,7 @@
                             <span class="stem-emoji">{@html icon(stemIcon(sstem.stemType))}</span>
                             <span class="stem-name" title={sstem.name}>{formatPitchStemName(sstem.name)}</span>
                             <div class="stem-actions">
-                              <a class="song-btn export-btn" href={`${API_BASE}${encodeURI(sstem.path)}`} download={sstem.name} title="Descargar">{@html IconDownload}</a>
+                              <a class="song-btn export-btn" href={`${getApiBase()}${encodeURI(sstem.path)}`} download={sstem.name} title="Descargar">{@html IconDownload}</a>
                             </div>
                           </div>
                         {/each}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { IconOnda, IconModel, IconUpload, IconLogs, IconHelp, IconSettings, IconCheck, IconClose } from './icons';
-  import { API_BASE } from './api';
+  import { getApiBase } from './runtimeConfig';
 
   interface ServiceInfo {
     name: string;
@@ -29,7 +29,7 @@
   }
 
   onMount(() => {
-    fetch(`${API_BASE}/api/health`)
+    fetch(`${getApiBase()}/api/health`)
       .then(r => r.json())
       .then(d => {
         // Hero shows the frontend's own build-time version; service rows show backend-reported versions.
@@ -69,7 +69,7 @@
   async function handleStart() {
     starting = true;
     try {
-      await fetch(`${API_BASE}/api/backend/start`, { method: 'POST' });
+      await fetch(`${getApiBase()}/api/backend/start`, { method: 'POST' });
     } catch {}
     setTimeout(() => { starting = false; window.location.reload(); }, 1500);
   }
@@ -77,7 +77,7 @@
   async function handleStop() {
     stopping = true;
     try {
-      await fetch(`${API_BASE}/api/backend/stop`, { method: 'POST' });
+      await fetch(`${getApiBase()}/api/backend/stop`, { method: 'POST' });
     } catch {}
     setTimeout(() => { stopping = false; window.location.reload(); }, 1500);
   }
@@ -85,7 +85,7 @@
   async function handleRestart() {
     restarting = true;
     try {
-      await fetch(`${API_BASE}/api/backend/restart`, { method: 'POST' });
+      await fetch(`${getApiBase()}/api/backend/restart`, { method: 'POST' });
       setTimeout(() => window.location.reload(), 2000);
     } catch {
       restarting = false;

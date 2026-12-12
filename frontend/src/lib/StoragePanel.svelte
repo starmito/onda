@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { API_BASE, getStorageConfig, setStorageConfig, setExportDir, setConfigDir, cleanExports, type StorageConfig } from './api';
+  import { getStorageConfig, setStorageConfig, setExportDir, setConfigDir, cleanExports, type StorageConfig } from './api';
+  import { getApiBase } from './runtimeConfig';
   import { IconRefresh, IconTrash, IconFolder, IconCircleCheck, IconTriangleAlert, IconInfo } from './icons';
 
   interface FolderUsage {
@@ -89,7 +90,7 @@
     loading = true;
     error = null;
     try {
-      const res = await fetch(`${API_BASE}/api/storage/usage`);
+      const res = await fetch(`${getApiBase()}/api/storage/usage`);
       if (!res.ok) throw new Error(`Error ${res.status}`);
       usage = await res.json() as UsageResponse;
     } catch (e: any) {
@@ -229,7 +230,7 @@
     error = null;
     message = null;
     try {
-      const res = await fetch(`${API_BASE}/api/storage/clean`, {
+      const res = await fetch(`${getApiBase()}/api/storage/clean`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),

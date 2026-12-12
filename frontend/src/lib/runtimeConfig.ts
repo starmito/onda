@@ -1,0 +1,92 @@
+/**
+ * Puente de configuración en tiempo de ejecución entre la UI Svelte y la app
+ * nativa (Tauri 2).
+ *
+ * En el navegador `window.__TAURI__` no existe, así que `getApiBase()` devuelve
+ * exactamente el mismo valor que antes (`VITE_API_BASE` o cadena vacía) y la web
+ * se comporta igual que siempre.
+ *
+ * Dentro de Tauri, al arrancar se leen los ajustes persistidos con el comando
+ * `load_settings` y la URL del servidor configurada pasa a ser la base de la API.
+ */
+
+export interface RuntimeSettings {
+  server_url: string;
+  server_token: string;
+  mode: string;
+}
+
+interface TauriInvoke {
+  invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+}
+
+interface TauriGlobal {
+  core?: TauriInvoke;
+  invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+}
+
+declare global {
+  interface Window {
+    __TAURI__?: TauriGlobal;
+  }
+}
+
+const FALLBACK_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '';
+
+let runtimeBase: string | null = null;
+
+/** ¿Estamos corriendo dentro de la app nativa Tauri? */
+export function isTauri(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.__TAURI__);
+}
+
+function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const tauri = typeof window !== 'undefined' ? window.__TAURI__ : undefined;
+  const invoke = tauri?.core?.invoke ?? tauri?.invoke;
+  if (!invoke) {
+    return Promise.reject(new Error('Tauri no está disponible'));
+  }
+  return invoke<T>(cmd, args);
+}
+
+function normalizeBase(url: string | undefined): string {
+  return (url ?? '').trim().replace(/\/+$/, '');
+}
+
+/** Lee los ajustes de la app nativa. Devuelve `null` fuera de Tauri. */
+export async function loadRuntimeSettings(): Promise<RuntimeSettings | null> {
+  if (!isTauri()) return null;
+  return tauriInvoke<RuntimeSettings>('load_settings');
+}
+
+/** Guarda los ajustes en la app nativa y actualiza la base de la API al vuelo. */
+export async function saveRuntimeSettings(settings: RuntimeSettings): Promise<void> {
+  await tauriInvoke<void>('save_settings', { settings });
+  runtimeBase = normalizeBase(settings.server_url);
+}
+
+/**
+ * Inicializa la configuración en tiempo de ejecución. Debe llamarse antes de
+ * montar la aplicación. En el navegador no hace nada.
+ */
+export async function initRuntimeConfig(): Promise<void> {
+  if (!isTauri()) {
+    runtimeBase = null;
+    return;
+  }
+  try {
+    const settings = await loadRuntimeSettings();
+    runtimeBase = normalizeBase(settings?.server_url);
+  } catch {
+    runtimeBase = null;
+  }
+}
+
+/**
+ * Base de la API. Fuera de Tauri, o si la app nativa aún no se ha inicializado,
+ * devuelve el valor de `VITE_API_BASE` (o cadena vacía), igual que la web.
+ */
+export function getApiBase(): string {
+  if (runtimeBase !== null) return runtimeBase;
+  return FALLBACK_BASE;
+}
