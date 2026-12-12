@@ -8,14 +8,27 @@
     type RuntimeSettings,
   } from './runtimeConfig';
 
-  let serverUrl = $state('http://192.168.1.87:3000');
+  const LOCAL_URL = 'http://127.0.0.1:3000';
+
+  type Mode = 'local' | 'server';
+
+  let serverUrl = $state(LOCAL_URL);
   let serverToken = $state('');
-  let mode = $state('server');
+  let mode = $state<Mode>('local');
   let native = $state(false);
   let loading = $state(true);
   let saving = $state(false);
   let saved = $state(false);
   let error = $state('');
+
+  function normalizeMode(value: unknown): Mode {
+    return value === 'server' ? 'server' : 'local';
+  }
+
+  function applyLocalDefaults() {
+    serverUrl = LOCAL_URL;
+    serverToken = '';
+  }
 
   onMount(async () => {
     native = isTauri();
@@ -26,43 +39,65 @@
     try {
       const settings = await loadRuntimeSettings();
       if (settings) {
-        serverUrl = settings.server_url ?? '';
-        serverToken = settings.server_token ?? '';
-        mode = settings.mode ?? 'server';
+        mode = normalizeMode(settings.mode);
+        if (mode === 'local') {
+          applyLocalDefaults();
+        } else {
+          serverUrl = (settings.server_url ?? '').trim() || LOCAL_URL;
+          serverToken = settings.server_token ?? '';
+        }
+      } else {
+        mode = 'local';
+        applyLocalDefaults();
       }
     } catch (e) {
+      mode = 'local';
+      applyLocalDefaults();
       error = e instanceof Error ? e.message : String(e);
     }
     loading = false;
   });
 
-  async function save() {
+  function buildPayload(): RuntimeSettings {
+    if (mode === 'local') {
+      return { server_url: LOCAL_URL, server_token: '', mode: 'local' };
+    }
+    return {
+      server_url: serverUrl.trim() || LOCAL_URL,
+      server_token: serverToken,
+      mode: 'server',
+    };
+  }
+
+  async function persist() {
     if (!native) return;
     saving = true;
     saved = false;
     error = '';
-    const payload: RuntimeSettings = {
-      server_url: serverUrl.trim(),
-      server_token: serverToken,
-      mode,
-    };
     try {
-      await saveRuntimeSettings(payload);
+      await saveRuntimeSettings(buildPayload());
       saved = true;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
     saving = false;
   }
+
+  async function handleModeChange(next: string) {
+    mode = normalizeMode(next);
+    if (mode === 'local') {
+      applyLocalDefaults();
+    } else if (!serverUrl.trim()) {
+      serverUrl = LOCAL_URL;
+    }
+    await persist();
+  }
 </script>
 
-<div class="settings-page">
+<div class="app-settings">
   <div class="setting-group">
-    <h3 class="group-title">Conexión</h3>
-    <p class="group-desc">
-      Servidor de Onda al que se conecta la aplicación. Puede ser el equipo local
-      (por ejemplo <code>http://localhost:3000</code>) o un servidor de la red.
-    </p>
+    <h3 class="group-title">Servidor de inferencia</h3>
+    <p class="group-desc">Solo afecta a la separación de stems (inferencia).</p>
 
     {#if !loading && !native}
       <div class="native-notice">
@@ -75,13 +110,32 @@
     {:else}
       <div class="form">
         <label class="field">
+          <span class="field-label">Modo</span>
+          <select
+            class="text-input"
+            value={mode}
+            onchange={(e) => handleModeChange((e.target as HTMLSelectElement).value)}
+            disabled={saving || !native}
+          >
+            <option value="local">Local</option>
+            <option value="server">Servidor</option>
+          </select>
+        </label>
+
+        <p class="mode-hint">
+          {mode === 'local'
+            ? 'La inferencia se ejecuta en este equipo.'
+            : 'La inferencia se ejecuta en un servidor de la red.'}
+        </p>
+
+        <label class="field">
           <span class="field-label">URL del servidor</span>
           <input
             class="text-input"
             type="url"
             bind:value={serverUrl}
-            placeholder="http://192.168.1.87:3000"
-            disabled={saving || !native}
+            placeholder={LOCAL_URL}
+            disabled={saving || !native || mode === 'local'}
             spellcheck="false"
             autocomplete="off"
           />
@@ -94,22 +148,14 @@
             type="password"
             bind:value={serverToken}
             placeholder="Opcional"
-            disabled={saving || !native}
+            disabled={saving || !native || mode === 'local'}
             spellcheck="false"
             autocomplete="off"
           />
         </label>
 
-        <label class="field">
-          <span class="field-label">Modo</span>
-          <select class="text-input" bind:value={mode} disabled={saving || !native}>
-            <option value="local">Local</option>
-            <option value="server">Servidor</option>
-          </select>
-        </label>
-
         <div class="actions">
-          <button class="btn-save" onclick={save} disabled={saving || !native}>
+          <button class="btn-save" onclick={persist} disabled={saving || !native}>
             {@html IconSave}
             <span>{saving ? 'Guardando…' : 'Guardar'}</span>
           </button>
@@ -126,6 +172,12 @@
 </div>
 
 <style>
+  .app-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+  }
+
   .native-notice {
     display: flex;
     gap: 0.6rem;
@@ -169,14 +221,31 @@
     color: var(--text-primary);
   }
 
+  .mode-hint {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+  }
+
   .text-input {
-    background: var(--bg-secondary, #1e1e30);
+    background: var(--bg-surface);
     border: 1px solid var(--border-light);
     color: var(--text-primary);
     padding: 0.55rem 0.7rem;
     border-radius: 6px;
     font-size: 0.85rem;
     font-family: inherit;
+  }
+
+  select.text-input {
+    background: var(--bg-secondary, var(--bg-surface));
+    color: var(--text-primary);
+    border: 1px solid var(--border-light);
+    color-scheme: dark;
+  }
+
+  :global(body.light-theme) select.text-input {
+    color-scheme: light;
   }
 
   .text-input:disabled {

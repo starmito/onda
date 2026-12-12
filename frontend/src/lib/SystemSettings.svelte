@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import AppSettings from './AppSettings.svelte';
   import { getHealth, loadUISettings, saveUISettings } from './api';
   import {
     DEFAULT_RAM_MARGIN_PCT,
@@ -61,6 +62,10 @@
 </script>
 
 <div class="settings-page">
+  <AppSettings />
+
+  <hr class="settings-separator" />
+
   <div class="setting-group">
     <h3 class="group-title">Margen de seguridad de VRAM</h3>
     <p class="group-desc">
@@ -121,6 +126,13 @@
 </div>
 
 <style>
+  .settings-separator {
+    width: 100%;
+    margin: 0;
+    border: none;
+    border-top: 1px solid var(--border-light);
+  }
+
   .slider-row {
     display: flex;
     align-items: center;

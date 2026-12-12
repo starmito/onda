@@ -7,8 +7,7 @@
   import SystemSettings from './SystemSettings.svelte';
   import ExportProfilesPanel from './ExportProfilesPanel.svelte';
   import StoragePanel from './StoragePanel.svelte';
-  import AppSettings from './AppSettings.svelte';
-  import { IconModel, IconDownload, IconPresets, IconLogs, IconClose, IconRefresh, IconSettings, IconExport, IconTrash, IconCircle, IconSliders, IconOnda } from './icons';
+  import { IconModel, IconDownload, IconPresets, IconLogs, IconClose, IconRefresh, IconSettings, IconExport, IconTrash, IconCircle, IconSliders } from './icons';
   import { getApiBase } from './runtimeConfig';
 
   interface Props {
@@ -166,11 +165,6 @@
       class:active={subtab === 'storage'}
       onclick={() => handleSubtabChange('storage')}
     >{@html IconTrash} <span>Almacenamiento</span></button>
-    <button
-      class="settings-tab"
-      class:active={subtab === 'app'}
-      onclick={() => handleSubtabChange('app')}
-    >{@html IconOnda} <span>Aplicación</span></button>
   </div>
 
   <!-- Body content -->
@@ -267,10 +261,6 @@
     {:else if subtab === 'storage'}
       <div class="subtab-content">
         <StoragePanel />
-      </div>
-    {:else if subtab === 'app'}
-      <div class="subtab-content">
-        <AppSettings />
       </div>
     {/if}
   </div>
