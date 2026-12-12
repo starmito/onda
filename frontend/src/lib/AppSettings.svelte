@@ -2,13 +2,15 @@
   import { onMount, onDestroy } from 'svelte';
   import { IconInfo, IconSave, IconCheck, IconTriangleAlert } from './icons';
   import {
+    defaultLocalUrl,
     isTauri,
     loadRuntimeSettings,
     saveRuntimeSettings,
     type RuntimeSettings,
   } from './runtimeConfig';
 
-  const LOCAL_URL = 'http://127.0.0.1:3000';
+  const LOCAL_URL = defaultLocalUrl();
+  const isDev = import.meta.env.DEV;
 
   type Mode = 'local' | 'server';
 
@@ -113,6 +115,15 @@
     <h3 class="group-title">Servidor de inferencia</h3>
     <p class="group-desc">Solo afecta a la separación de stems (inferencia).</p>
 
+    {#if isDev}
+      <div class="dev-notice" role="status">
+        <span class="notice-icon">{@html IconInfo}</span>
+        <span>
+          Desarrollo: banco de pruebas <code>:3001</code>. Producción <code>:3000</code> no se toca.
+        </span>
+      </div>
+    {/if}
+
     {#if !loading && !native}
       <div class="native-notice">
         <span class="notice-icon">{@html IconInfo}</span>
@@ -194,7 +205,8 @@
     gap: 2rem;
   }
 
-  .native-notice {
+  .native-notice,
+  .dev-notice {
     display: flex;
     gap: 0.6rem;
     align-items: flex-start;
@@ -205,6 +217,16 @@
     color: var(--text-secondary);
     font-size: 0.85rem;
     line-height: 1.4;
+  }
+
+  .dev-notice {
+    font-size: 0.8rem;
+  }
+
+  .dev-notice code {
+    font-family: inherit;
+    font-weight: 600;
+    color: var(--accent-light);
   }
 
   .notice-icon {

@@ -14,16 +14,30 @@ pub struct Settings {
     pub mode: String,
 }
 
-/// URL de inferencia local. Se usa como valor fijo del modo local y como
-/// relleno cuando el modo servidor no trae URL.
-const LOCAL_URL: &str = "http://127.0.0.1:3000";
+/// URL de inferencia local por defecto según el perfil de compilación.
+///
+/// En desarrollo (`debug`) apunta al banco de pruebas (`:3001`) para no tocar
+/// nunca el backend de producción. En release apunta al servidor de producto
+/// de la misma máquina (`:3000`).
+fn default_server_url() -> String {
+    if cfg!(debug_assertions) {
+        "http://127.0.0.1:3001".to_string()
+    } else {
+        "http://127.0.0.1:3000".to_string()
+    }
+}
 
 impl Default for Settings {
     fn default() -> Self {
+        let mode = if cfg!(debug_assertions) {
+            "server"
+        } else {
+            "local"
+        };
         Self {
-            server_url: LOCAL_URL.to_string(),
+            server_url: default_server_url(),
             server_token: String::new(),
-            mode: "local".to_string(),
+            mode: mode.to_string(),
         }
     }
 }
@@ -37,11 +51,11 @@ fn normalize_settings(mut settings: Settings) -> Settings {
         settings.mode = "local".to_string();
     }
     if settings.mode == "local" {
-        settings.server_url = LOCAL_URL.to_string();
+        settings.server_url = default_server_url();
         settings.server_token = String::new();
     }
     if settings.mode == "server" && settings.server_url.trim().is_empty() {
-        settings.server_url = LOCAL_URL.to_string();
+        settings.server_url = default_server_url();
     }
     settings
 }
@@ -86,7 +100,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_settings, Settings, LOCAL_URL};
+    use super::{default_server_url, normalize_settings, Settings};
 
     #[test]
     fn settings_round_trip() {
@@ -103,11 +117,17 @@ mod tests {
     }
 
     #[test]
-    fn default_settings_are_local() {
+    fn default_server_url_is_test_bench_in_debug() {
+        assert_eq!(default_server_url(), "http://127.0.0.1:3001");
+    }
+
+    #[test]
+    fn default_settings_use_server_mode_in_debug() {
         let settings = Settings::default();
-        assert_eq!(settings.server_url, LOCAL_URL);
+        assert_eq!(settings.server_url, default_server_url());
+        assert_eq!(settings.server_url, "http://127.0.0.1:3001");
         assert_eq!(settings.server_token, "");
-        assert_eq!(settings.mode, "local");
+        assert_eq!(settings.mode, "server");
     }
 
     #[test]
@@ -119,7 +139,7 @@ mod tests {
         });
 
         assert_eq!(normalized.mode, "local");
-        assert_eq!(normalized.server_url, LOCAL_URL);
+        assert_eq!(normalized.server_url, default_server_url());
         assert_eq!(normalized.server_token, "");
     }
 
@@ -132,7 +152,7 @@ mod tests {
         });
 
         assert_eq!(normalized.mode, "local");
-        assert_eq!(normalized.server_url, LOCAL_URL);
+        assert_eq!(normalized.server_url, default_server_url());
         assert_eq!(normalized.server_token, "");
     }
 

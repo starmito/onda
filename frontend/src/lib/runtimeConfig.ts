@@ -35,6 +35,30 @@ const FALLBACK_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '
 
 let runtimeBase: string | null = null;
 
+/**
+ * URL local por defecto según el modo de compilación.
+ *
+ * En desarrollo apunta al banco de pruebas (`:3001`) para no tocar nunca el
+ * backend de producción. En producto apunta al servidor local (`:3000`).
+ */
+export function defaultLocalUrl(): string {
+  return import.meta.env.DEV
+    ? 'http://127.0.0.1:3001' // banco de pruebas
+    : 'http://127.0.0.1:3000'; // producción / producto
+}
+
+const PRODUCTION_URL_PATTERN = /:3000(\/|$)/;
+
+/** ¿Es una URL que en desarrollo apuntaría al backend de producción? */
+function isProductionUrl(url: string | undefined): boolean {
+  return PRODUCTION_URL_PATTERN.test(url ?? '');
+}
+
+/** Reescribe el puerto de producción (`:3000`) por el del banco (`:3001`). */
+function toBenchUrl(url: string): string {
+  return url.replace(/:3000(?=\/|$)/, ':3001');
+}
+
 /** ¿Estamos corriendo dentro de la app nativa Tauri? */
 export function isTauri(): boolean {
   return typeof window !== 'undefined' && Boolean(window.__TAURI__);
@@ -56,11 +80,28 @@ function normalizeBase(url: string | undefined): string {
 /** Lee los ajustes de la app nativa. Devuelve `null` fuera de Tauri. */
 export async function loadRuntimeSettings(): Promise<RuntimeSettings | null> {
   if (!isTauri()) return null;
-  return tauriInvoke<RuntimeSettings>('load_settings');
+  const settings = await tauriInvoke<RuntimeSettings>('load_settings');
+  if (!settings) return settings;
+  // Auto-sanación: en desarrollo, una URL de producción (`:3000`) se corrige
+  // al banco (`:3001`) y se persiste para no volver a apuntar a producción.
+  if (import.meta.env.DEV && isProductionUrl(settings.server_url)) {
+    const corrected: RuntimeSettings = {
+      ...settings,
+      server_url: toBenchUrl(settings.server_url),
+    };
+    await tauriInvoke<void>('save_settings', { settings: corrected });
+    return corrected;
+  }
+  return settings;
 }
 
 /** Guarda los ajustes en la app nativa y actualiza la base de la API al vuelo. */
 export async function saveRuntimeSettings(settings: RuntimeSettings): Promise<void> {
+  if (import.meta.env.DEV && isProductionUrl(settings.server_url)) {
+    throw new Error(
+      'En desarrollo usa el banco :3001. Producción :3000 no se toca.',
+    );
+  }
   await tauriInvoke<void>('save_settings', { settings });
   runtimeBase = normalizeBase(settings.server_url);
 }
