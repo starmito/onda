@@ -12,6 +12,7 @@
 
 ### Corregido
 
+- editor: No duplicar proyectos, refrescar al cargar y no colgar el audio <!-- c:24c811e -->
 - tools: Al congelar, [Unreleased] queda antes de la version <!-- c:b00e804 -->
 
 ## [v3.5.21] - 2026-12-12
