@@ -200,3 +200,19 @@ describe('dbToLinear', () => {
 		expect(dbToLinear(-6)).toBeCloseTo(0.501, 2);
 	});
 });
+
+describe('region actions', () => {
+	it('never mutes audio because of a "play" region', () => {
+		const segments = planGainSegments(
+			[
+				region({ start: 1, end: 3, action: 'play' }),
+				region({ start: 6, end: 8, action: 'silence' }),
+			],
+			10,
+		);
+		assertCoverage(segments, 10);
+		const ramps = segments.filter((s) => s.curve === 'linear' && (s.from === 0 || s.to === 0));
+		expect(ramps).toHaveLength(2); // fade-in down + fade-out up of the real silence
+		expect(segments.filter((s) => s.start === 1 && s.end === 3)).toHaveLength(0);
+	});
+});

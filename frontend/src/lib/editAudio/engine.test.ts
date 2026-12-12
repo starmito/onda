@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { scheduleGainSegments } from './engine';
+import { describe, expect, it, vi } from 'vitest';
+import { EditAudioEngine, scheduleGainSegments } from './engine';
 import { planGainSegments, type Region } from './model';
 
 class FakeAudioParam {
@@ -63,5 +63,23 @@ describe('scheduleGainSegments', () => {
 		const segments = planGainSegments([region({ start: 1, end: 2, fadeIn: 0.1, fadeOut: 0.1 })], 10);
 		scheduleGainSegments(param, segments, 50, 5, 1);
 		expect(param.calls).toEqual([{ kind: 'set', value: 1, time: 50 }]);
+	});
+
+	it('no se queda colgado si el navegador no deja arrancar el audio', async () => {
+		vi.useFakeTimers();
+		try {
+			const engine = new EditAudioEngine();
+			(engine as unknown as { ctx: unknown }).ctx = {
+				state: 'suspended',
+				resume: () => new Promise<void>(() => {}),
+			};
+
+			const pending = engine.ensureContext();
+			const expectation = expect(pending).rejects.toThrow('no permite iniciar el audio');
+			await vi.advanceTimersByTimeAsync(3100);
+			await expectation;
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

@@ -58,6 +58,16 @@
 	let loadProgress = $state<Record<string, number>>({});
 	let trackErrors = $state<Record<string, string>>({});
 
+	// El padre puede reemplazar el proyecto (cargar de la lista o «Guardar como»).
+	// La copia local no sigue la prop por sí sola: sincroniza al cambiar de id.
+	$effect(() => {
+		if (project.id !== current.id) {
+			current = project;
+			selected = null;
+			playhead = 0;
+		}
+	});
+
 	const engine = new EditAudioEngine();
 	let clock: number | null = null;
 	let mounted = false;

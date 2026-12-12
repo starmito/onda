@@ -76,7 +76,10 @@
 	}
 
 	function handleChange(next: EditProject, immediate = false) {
-		project = next;
+		// El workspace mantiene su propia copia del proyecto. Tras el primer
+		// guardado el id llega en la respuesta, pero esa copia puede seguir sin
+		// él; sin heredarlo, el siguiente cambio crearía un proyecto nuevo.
+		project = { ...next, id: next.id || project.id };
 		status = 'Sin guardar';
 		clearSaveTimer();
 		if (immediate) {

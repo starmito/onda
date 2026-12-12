@@ -161,7 +161,12 @@ export function gainEnvelope(track: Track, duration: number): EnvelopePoint[] {
  */
 export function planGainSegments(regions: Region[], duration: number): GainSegment[] {
 	if (!isFiniteNumber(duration) || duration <= 0) return [];
-	const segments = normalizeRegions(regions, duration);
+	// Only silence regions change the envelope. A "play" region is either
+	// redundant or, later, an explicit restore; it must never mute audio.
+	const segments = normalizeRegions(
+		regions.filter((region) => region.action === 'silence'),
+		duration,
+	);
 	const out: GainSegment[] = [];
 	let cursor = 0;
 

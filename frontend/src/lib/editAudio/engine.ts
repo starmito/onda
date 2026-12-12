@@ -122,7 +122,20 @@ export class EditAudioEngine {
 			this.ctx = new Ctor();
 		}
 		if (this.ctx.state === 'suspended') {
-			await this.ctx.resume();
+			await Promise.race([
+				this.ctx.resume(),
+				new Promise<never>((_, reject) =>
+					setTimeout(
+						() =>
+							reject(
+								new Error(
+									'El navegador no permite iniciar el audio. Revisa los permisos de sonido o el dispositivo de salida.',
+								),
+							),
+						3000,
+					),
+				),
+			]);
 		}
 		return this.ctx;
 	}
