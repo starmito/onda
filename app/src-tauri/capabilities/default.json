@@ -3,5 +3,14 @@
   "identifier": "default",
   "description": "Permisos por defecto de la aplicación Onda",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:default"]
+  "permissions": [
+    "core:default",
+    "dialog:default",
+    "fs:allow-write-file",
+    "fs:allow-read-file",
+    {
+      "identifier": "fs:scope",
+      "allow": ["$HOME/Onda/**"]
+    }
+  ]
 }

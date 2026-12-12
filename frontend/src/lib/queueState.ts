@@ -185,13 +185,10 @@ export function mergeQueueInputs(queueFiles: QueueFile[], inputs: InputEntry[]):
     if (!input.path) continue;
     const idx = result.findIndex((qf) => matchesInput(qf, input));
     if (idx !== -1) {
-      const existing = result[idx];
-      if (existing.path !== input.path) {
-        const updated = [...result];
-        updated[idx] = { ...existing, path: input.path };
-        result = updated;
-        changed = true;
-      }
+      // Keep the path the row already has. In the native app that path may be
+      // the server-side upload (needed for inference) while the input listing
+      // returns a local path; overwriting it would break separation. Missing
+      // paths are already adopted above by `adoptMissingPaths`.
       continue;
     }
 

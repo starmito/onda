@@ -1,4 +1,13 @@
-import { getApiBase } from './runtimeConfig';
+import {
+  convertFileSrc,
+  getApiBase,
+  getLocalStorageCached,
+  getRuntimeMode,
+  invokeTauri,
+  isTauri,
+  loadLocalStorage,
+  type LocalStorage,
+} from './runtimeConfig';
 
 // Structured error returned by DAW audio endpoints when the source file is missing.
 export interface DAWErrorResponse {
@@ -36,6 +45,92 @@ async function dawFetch<T>(input: RequestInfo | URL, init?: RequestInit): Promis
     throw await parseDAWError(res);
   }
   return (await res.json()) as T;
+}
+
+// ---- Local storage helpers (Tauri) ----
+
+/** Carpetas locales configuradas o error claro si no están disponibles. */
+async function requireLocalStorage(): Promise<LocalStorage> {
+  const storage = await loadLocalStorage();
+  if (!storage) {
+    throw new Error('El almacenamiento local no está disponible');
+  }
+  return storage;
+}
+
+/** Une segmentos con el separador de la ruta base (respeta `\` en Windows). */
+function joinLocalPath(base: string, ...segments: string[]): string {
+  const sep = base.includes('\\') && !base.includes('/') ? '\\' : '/';
+  const normalize = (part: string) => part.replace(/[\\/]+/g, sep).replace(/^[\\/]+/, '');
+  let out = base.replace(/[\\/]+$/, '');
+  for (const segment of segments) {
+    out += sep + normalize(segment);
+  }
+  return out;
+}
+
+/** Nombre de fichero sin rutas (defensa ante nombres manipulados). */
+function baseFileName(name: string): string {
+  return name.split(/[\\/]/).pop() || name;
+}
+
+/** ¿Termina en una extensión de audio aceptada? */
+function isAudioFileName(name: string): boolean {
+  return /\.(wav|flac|mp3|ogg|m4a|aiff)$/i.test(name);
+}
+
+/**
+ * Escribe bytes en disco dentro de la app nativa.
+ *
+ * Usa el comando `write_file` del plugin `fs` con el cuerpo **en binario** (no
+ * como array JSON), de modo que un fichero de decenas de MB no infla el IPC.
+ * Es el mismo camino que expone `writeFile` de `@tauri-apps/plugin-fs`.
+ */
+async function writeLocalFileBytes(path: string, data: Uint8Array): Promise<void> {
+  await invokeTauri<void>('plugin:fs|write_file', data, {
+    headers: {
+      path: encodeURIComponent(path),
+      options: '{}',
+    },
+  });
+}
+
+/** Lee los bytes de un fichero local (plugin `fs`). */
+async function readLocalFileBytes(path: string): Promise<Uint8Array> {
+  const result = await invokeTauri<ArrayBuffer | number[]>('plugin:fs|read_file', { path });
+  return result instanceof ArrayBuffer ? new Uint8Array(result) : Uint8Array.from(result);
+}
+
+async function fileFromLocalPath(path: string): Promise<File> {
+  const bytes = await readLocalFileBytes(path);
+  const buffer = bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  ) as ArrayBuffer;
+  return new File([buffer], baseFileName(path));
+}
+
+/** ¿`path` está dentro de `dir`? (comparación normalizada, sin falsos prefijos). */
+function pathIsInside(dir: string, path: string): boolean {
+  if (!dir.trim() || !path.trim()) return false;
+  const normalize = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '');
+  const base = normalize(dir);
+  const target = normalize(path);
+  return target === base || target.startsWith(`${base}/`);
+}
+
+/** Sube un fichero de audio al servidor de inferencia. */
+async function uploadToServer(file: File): Promise<UploadResponse> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await fetch(`${getApiBase()}/api/upload`, {
+    method: 'POST',
+    body: formData,
+  });
+  if (!res.ok) {
+    throw new Error(`Upload failed with status ${res.status}: ${res.statusText}`);
+  }
+  return (await res.json()) as UploadResponse;
 }
 
 export interface HealthComponent {
@@ -131,6 +226,12 @@ export interface ModelUploadResponse {
 }
 
 export function downloadUrl(song: string, file: string): string {
+  if (isTauri()) {
+    const storage = getLocalStorageCached();
+    if (storage) {
+      return convertFileSrc(joinLocalPath(storage.stems_dir, song, file));
+    }
+  }
   return `${getApiBase()}/api/files/${encodeURIComponent(song)}/${encodeURIComponent(file)}`;
 }
 
@@ -144,23 +245,83 @@ export function pitchDownloadUrl(song: string, pitch: number, file: string): str
 }
 
 export async function uploadAudio(file: File): Promise<UploadResponse> {
-  try {
-    const formData = new FormData();
-    formData.append('file', file);
-    const res = await fetch(`${getApiBase()}/api/upload`, {
-      method: 'POST',
-      body: formData,
-    });
-    if (!res.ok) {
-      throw new Error(`Upload failed with status ${res.status}: ${res.statusText}`);
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    const name = baseFileName(file.name);
+    if (!isAudioFileName(name)) {
+      throw new Error('El fichero no tiene una extensión de audio válida');
     }
-    return (await res.json()) as UploadResponse;
+    const target = joinLocalPath(storage.input_dir, name);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await writeLocalFileBytes(target, bytes);
+
+    // En modo servidor la inferencia corre fuera: además hay que subir el
+    // fichero. En modo local solo se guarda (la inferencia llegará en beta.3).
+    if (getRuntimeMode() === 'server') {
+      return uploadToServer(file);
+    }
+    return { path: target };
+  }
+
+  try {
+    return await uploadToServer(file);
   } catch (err) {
     if (err instanceof Error) {
       throw err;
     }
     throw new Error(`Unexpected error during upload: ${String(err)}`);
   }
+}
+
+/**
+ * Garantiza que el servidor de inferencia tenga el fichero y devuelve su ruta
+ * en el servidor.
+ *
+ * En el navegador la ruta ya es del servidor. En la app nativa, si la ruta es
+ * local (una entrada restaurada del disco) se lee y se sube. Si ya es una ruta
+ * del servidor, se devuelve tal cual. En modo local no hay inferencia.
+ */
+export async function ensureServerUploaded(path: string, file?: File): Promise<string> {
+  if (!isTauri() || getRuntimeMode() !== 'server') {
+    return path;
+  }
+  const storage = await requireLocalStorage();
+  const localPath = pathIsInside(storage.input_dir, path);
+  // Ya está subido al servidor (p. ej. lo acaba de subir `uploadAudio`).
+  if (path && !localPath) {
+    return path;
+  }
+
+  // Si la ruta es local, el disco es la fuente de verdad: las filas
+  // restauradas traen un `File` vacío de relleno, así que se lee del disco.
+  let blob: File;
+  if (localPath) {
+    blob = await fileFromLocalPath(path);
+  } else if (file) {
+    blob = file;
+  } else {
+    return path;
+  }
+
+  const uploaded = await uploadToServer(blob);
+  return uploaded.path;
+}
+
+/**
+ * Descarga a `stems_dir` los resultados de un grupo recién inferido.
+ *
+ * Solo tiene sentido tras separar en modo servidor. Fuera de Tauri devuelve
+ * una lista vacía.
+ */
+export async function downloadResultsToLocal(song: string): Promise<string[]> {
+  if (!isTauri()) return [];
+  const storage = await requireLocalStorage();
+  return invokeTauri<string[]>('download_results_to_local', {
+    baseUrl: getApiBase(),
+    token: '',
+    song,
+    stemsDir: storage.stems_dir,
+  });
 }
 
 export async function uploadPitchAudio(file: File): Promise<UploadResponse> {
@@ -218,6 +379,9 @@ export async function getWhatsNew(): Promise<WhatsNewResponse> {
 }
 
 export async function separateAudio(opts: SeparateOptions): Promise<SeparateResponse> {
+  if (isTauri() && getRuntimeMode() === 'local') {
+    throw new Error('La inferencia local llegará en beta.3');
+  }
   try {
     const body: Record<string, any> = {
       preset: opts.preset,
@@ -620,6 +784,10 @@ export interface ResultsGroup {
 }
 
 export async function getResults(): Promise<ResultsGroup[]> {
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    return invokeTauri<ResultsGroup[]>('list_local_results', { stemsDir: storage.stems_dir });
+  }
   try {
     const res = await fetch(`${getApiBase()}/api/results`);
     if (!res.ok) {
@@ -644,6 +812,13 @@ export interface InputEntry {
 }
 
 export async function getInputs(include?: 'input' | 'daw-data' | 'all'): Promise<InputEntry[]> {
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    return invokeTauri<InputEntry[]>('list_local_inputs', {
+      inputDir: storage.input_dir,
+      include,
+    });
+  }
   try {
     const qs = include ? `?include=${encodeURIComponent(include)}` : '';
     const res = await fetch(`${getApiBase()}/api/inputs${qs}`);
@@ -660,6 +835,14 @@ export async function getInputs(include?: 'input' | 'daw-data' | 'all'): Promise
 }
 
 export async function deleteInput(name: string): Promise<void> {
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    await invokeTauri<void>('delete_local_input', {
+      inputDir: storage.input_dir,
+      name: baseFileName(name),
+    });
+    return;
+  }
   const res = await fetch(`${getApiBase()}/api/inputs/${encodeURIComponent(name)}`, {
     method: 'DELETE',
   });
@@ -921,6 +1104,9 @@ export interface PitchUpload {
 }
 
 export async function getPitchUploads(): Promise<PitchUpload[]> {
+  // Pendiente: migrar el listado de pitch al disco local. En la app nativa no
+  // se lista el servidor (solo se usa para inferencia).
+  if (isTauri()) return [];
   const res = await fetch(`${getApiBase()}/api/uploads/pitch`);
   if (!res.ok) return [];
   return res.json();
@@ -932,6 +1118,8 @@ export interface PitchSubgroup {
 }
 
 export async function getPitchSubgroups(song: string, signal?: AbortSignal): Promise<PitchSubgroup[]> {
+  // Pendiente: migrar los subgrupos de pitch al disco local.
+  if (isTauri()) return [];
   const res = await fetch(`${getApiBase()}/api/pitch/${encodeURIComponent(song)}`, { signal });
   if (!res.ok) return [];
   return res.json();
@@ -1167,6 +1355,10 @@ export interface DAWImportResponse {
 }
 
 export async function listStems(): Promise<StemsResponse> {
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    return invokeTauri<StemsResponse>('list_local_stems', { stemsDir: storage.stems_dir });
+  }
   const res = await fetch(`${getApiBase()}/api/daw/stems`);
   if (!res.ok) {
     throw new Error(`List stems failed with status ${res.status}: ${res.statusText}`);

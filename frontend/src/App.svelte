@@ -15,7 +15,7 @@
   import WhatsNewModal from './lib/WhatsNewModal.svelte';
   import type { ResultStem } from './lib/types';
   import { detectStemType } from './lib/types';
-  import { separateAudio, uploadAudio, getQueueStatus, getResults, getInputs, deleteInput, getHealth, getGpuInfo, getPresets, getDefaultPreset, clearQueue, cancelQueue, loadUISettings, getWhatsNew, type InputEntry, type ResultsGroup, type WhatsNewResponse } from './lib/api';
+  import { separateAudio, uploadAudio, getQueueStatus, getResults, getInputs, deleteInput, getHealth, getGpuInfo, getPresets, getDefaultPreset, clearQueue, cancelQueue, loadUISettings, getWhatsNew, ensureServerUploaded, downloadResultsToLocal, type InputEntry, type ResultsGroup, type WhatsNewResponse } from './lib/api';
   import type { QueueJob } from './lib/api';
   import { shouldShowWhatsNew, dismissWhatsNewUntilNextVersion } from './lib/whatsnew';
   import { deriveQueueFileStatus, resolveOutputGroupName, songNameForQueueFile, classifyQueueSelection, mergeQueueInputs, sameSongName, checkedAfterJobStatusChange } from './lib/queueState';
@@ -57,6 +57,9 @@
   let queueJobs = $state<QueueJob[]>([]);
   let queuePollingTimer: ReturnType<typeof setInterval> | null = null;
   let processedDoneSongs = $state<Set<string>>(new Set());
+  // Canciones cuyos resultados ya se descargaron a la carpeta local (Tauri).
+  let downloadedResultSongs = new Set<string>();
+  let downloadingResultSongs = new Set<string>();
   let activeSongNames = $state<Set<string>>(new Set()); // songs submitted in current batch
   let emptyQueueTicks = $state(0);
   const EMPTY_QUEUE_THRESHOLD = 3; // tolerate transient empty status ticks
@@ -533,6 +536,7 @@
       queuePollingTimer = null;
     }
     processedDoneSongs = new Set();
+    downloadedResultSongs = new Set();
     showToast('Cola limpiada', 'success');
   }
 
@@ -583,6 +587,7 @@
     inferenceDevice = '';
     queueJobs = [];
     processedDoneSongs = new Set();
+    downloadedResultSongs = new Set();
     activeSongNames = new Set();
     emptyQueueTicks = 0;
 
@@ -593,20 +598,17 @@
     }
 
     try {
-      // Upload all checked files (skip if already on server)
+      // Upload all checked files. In the native app a row restored from local
+      // disk has no `file`, so `ensureServerUploaded` reads it from disk and
+      // uploads it before inference (server mode). Rows already on the server
+      // keep their server path.
       const uploaded: { qf: QueueFile; path: string }[] = [];
       for (const qf of checked) {
-        // If file already has a server path (restored from filesystem), skip upload
-        if (qf.path) {
-          qf.status = 'processing';
-          uploaded.push({ qf, path: qf.path });
-          continue;
-        }
         try {
-          const res = await uploadAudio(qf.file);
+          const serverPath = await ensureServerUploaded(qf.path ?? '', qf.file);
           qf.status = 'processing';
-          qf.path = res.path;
-          uploaded.push({ qf, path: res.path });
+          qf.path = serverPath;
+          uploaded.push({ qf, path: serverPath });
         } catch (err: any) {
           qf.status = 'error';
           qf.errorMsg = err.message;
@@ -767,6 +769,38 @@
     showToast('Proceso cancelado', 'success');
   }
 
+  /**
+   * Descarga a la carpeta local los resultados de los jobs recién terminados.
+   *
+   * Solo en la app nativa (fuera de Tauri devuelve una lista vacía). Tras
+   * descargar, refresca la lista de resultados local.
+   */
+  async function downloadCompletedResults(jobs: QueueJob[]) {
+    const pending = jobs.filter(
+      (job) =>
+        job.status === 'done' &&
+        (job.files?.length ?? 0) > 0 &&
+        !downloadedResultSongs.has(job.song) &&
+        !downloadingResultSongs.has(job.song),
+    );
+    if (pending.length === 0) return;
+
+    let refreshed = false;
+    for (const job of pending) {
+      downloadingResultSongs.add(job.song);
+      try {
+        const files = await downloadResultsToLocal(job.song);
+        downloadedResultSongs.add(job.song);
+        if (files.length > 0) refreshed = true;
+      } catch (err) {
+        console.error('No se pudieron descargar los resultados locales:', err);
+      } finally {
+        downloadingResultSongs.delete(job.song);
+      }
+    }
+    if (refreshed) await handleRefreshResults();
+  }
+
   /** Fetch backend queue state and update the UI accordingly. */
   async function syncQueueStatus(): Promise<boolean> {
     try {
@@ -795,6 +829,8 @@
       // Rebuild results from the current authoritative job.files and surface
       // per-job errors once per song.
       rebuildResultsFromJobs(jobs);
+      // Descarga a disco local los grupos recién terminados (solo Tauri).
+      void downloadCompletedResults(jobs);
       for (const job of jobs) {
         if (job.status === 'error' && !processedDoneSongs.has(job.song)) {
           processedDoneSongs.add(job.song);

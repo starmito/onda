@@ -1,4 +1,5 @@
 mod audio;
+mod local;
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -369,9 +370,71 @@ fn local_storage_usage(app: tauri::AppHandle) -> Result<Vec<FolderUsage>, String
         .collect())
 }
 
+/// Lista los ficheros de audio locales de las carpetas configuradas.
+///
+/// No hace ninguna petición de red. `include` acepta `input` (por defecto),
+/// `daw-data` o `all`; para `projects_dir` y `stems_dir` se usan las carpetas
+/// configuradas en **Ajustes → Almacenamiento**.
+#[tauri::command]
+fn list_local_inputs(
+    app: tauri::AppHandle,
+    input_dir: String,
+    include: Option<String>,
+) -> Result<Vec<local::InputEntry>, String> {
+    let storage = read_settings(&app).storage;
+    local::list_local_inputs(
+        &input_dir,
+        &storage.projects_dir,
+        &storage.stems_dir,
+        include.as_deref(),
+    )
+}
+
+/// Guarda un fichero de audio en la carpeta de entradas local.
+#[tauri::command]
+fn save_local_input(
+    input_dir: String,
+    name: String,
+    data: Vec<u8>,
+) -> Result<local::InputEntry, String> {
+    local::save_local_input(&input_dir, &name, &data)
+}
+
+/// Borra un fichero de audio de la carpeta de entradas local.
+#[tauri::command]
+fn delete_local_input(input_dir: String, name: String) -> Result<(), String> {
+    local::delete_local_input(&input_dir, &name)
+}
+
+/// Agrupa las carpetas con audio de `stems_dir` como resultados locales.
+#[tauri::command]
+fn list_local_results(stems_dir: String) -> Result<Vec<local::ResultsGroup>, String> {
+    local::list_local_results(&stems_dir)
+}
+
+/// Devuelve `{ output: { grupo: [ficheros] }, pitch: [] }` desde el disco local.
+#[tauri::command]
+fn list_local_stems(stems_dir: String) -> Result<local::StemsResponse, String> {
+    local::list_local_stems(&stems_dir)
+}
+
+/// Descarga los ficheros de un grupo desde el servidor a `stems_dir/song`.
+///
+/// **Solo** se llama tras una inferencia; nunca para listar o reproducir.
+#[tauri::command]
+async fn download_results_to_local(
+    base_url: String,
+    token: String,
+    song: String,
+    stems_dir: String,
+) -> Result<Vec<String>, String> {
+    local::download_results_to_local(&base_url, &token, &song, &stems_dir).await
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .manage(audio::engine::AudioEngine::new())
         .invoke_handler(tauri::generate_handler![
             load_settings,
@@ -380,6 +443,12 @@ pub fn run() {
             save_local_storage,
             pick_folder,
             local_storage_usage,
+            list_local_inputs,
+            save_local_input,
+            delete_local_input,
+            list_local_results,
+            list_local_stems,
+            download_results_to_local,
             audio::commands::open_audio_dialog,
             audio::commands::load_track,
             audio::commands::play,

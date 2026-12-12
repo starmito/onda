@@ -37,13 +37,21 @@ export interface FolderUsage {
   bytes: number;
 }
 
+interface TauriInvokeOptions {
+  headers?: Record<string, string>;
+}
+
+type TauriArgs = Record<string, unknown> | Uint8Array | ArrayBuffer;
+
 interface TauriInvoke {
-  invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+  invoke: <T>(cmd: string, args?: TauriArgs, options?: TauriInvokeOptions) => Promise<T>;
 }
 
 interface TauriGlobal {
-  core?: TauriInvoke;
-  invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+  core?: TauriInvoke & {
+    convertFileSrc?: (path: string, protocol?: string) => string;
+  };
+  invoke?: <T>(cmd: string, args?: TauriArgs, options?: TauriInvokeOptions) => Promise<T>;
 }
 
 declare global {
@@ -55,6 +63,8 @@ declare global {
 const FALLBACK_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '';
 
 let runtimeBase: string | null = null;
+let runtimeMode: string | null = null;
+let localStorageCache: LocalStorage | null = null;
 
 /**
  * URL local por defecto según el modo de compilación.
@@ -85,13 +95,37 @@ export function isTauri(): boolean {
   return typeof window !== 'undefined' && Boolean(window.__TAURI__);
 }
 
-function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+function tauriInvoke<T>(
+  cmd: string,
+  args?: TauriArgs,
+  options?: TauriInvokeOptions,
+): Promise<T> {
   const tauri = typeof window !== 'undefined' ? window.__TAURI__ : undefined;
   const invoke = tauri?.core?.invoke ?? tauri?.invoke;
   if (!invoke) {
     return Promise.reject(new Error('Tauri no está disponible'));
   }
-  return invoke<T>(cmd, args);
+  return options ? invoke<T>(cmd, args, options) : invoke<T>(cmd, args);
+}
+
+/** Invoca un comando Tauri. Solo debe usarse dentro de la app nativa. */
+export function invokeTauri<T>(
+  cmd: string,
+  args?: TauriArgs,
+  options?: TauriInvokeOptions,
+): Promise<T> {
+  return tauriInvoke<T>(cmd, args, options);
+}
+
+/**
+ * Convierte una ruta local absoluta en una URL que el webview puede cargar
+ * (protocolo `asset`). Fuera de Tauri devuelve la ruta tal cual.
+ */
+export function convertFileSrc(path: string): string {
+  const tauri = typeof window !== 'undefined' ? window.__TAURI__ : undefined;
+  const convert = tauri?.core?.convertFileSrc;
+  if (!convert) return path;
+  return convert(path, 'asset');
 }
 
 function normalizeBase(url: string | undefined): string {
@@ -125,17 +159,31 @@ export async function saveRuntimeSettings(settings: RuntimeSettings): Promise<vo
   }
   await tauriInvoke<void>('save_settings', { settings });
   runtimeBase = normalizeBase(settings.server_url);
+  runtimeMode = settings.mode;
+}
+
+/** Modo de inferencia configurado (`local` o `server`). `null` fuera de Tauri. */
+export function getRuntimeMode(): string | null {
+  return runtimeMode;
 }
 
 /** Lee las carpetas locales configuradas. Devuelve `null` fuera de Tauri. */
 export async function loadLocalStorage(): Promise<LocalStorage | null> {
   if (!isTauri()) return null;
-  return tauriInvoke<LocalStorage>('load_local_storage');
+  const storage = await tauriInvoke<LocalStorage>('load_local_storage');
+  localStorageCache = storage;
+  return storage;
+}
+
+/** Carpetas locales ya cargadas en memoria (para rutas síncronas). */
+export function getLocalStorageCached(): LocalStorage | null {
+  return localStorageCache;
 }
 
 /** Guarda las carpetas locales sin tocar la configuración de inferencia. */
 export async function saveLocalStorage(storage: LocalStorage): Promise<void> {
   await tauriInvoke<void>('save_local_storage', { storage });
+  localStorageCache = storage;
 }
 
 /** Abre el diálogo nativo de carpetas. Devuelve `null` si se cancela. */
@@ -157,13 +205,22 @@ export async function loadLocalStorageUsage(): Promise<FolderUsage[] | null> {
 export async function initRuntimeConfig(): Promise<void> {
   if (!isTauri()) {
     runtimeBase = null;
+    runtimeMode = null;
+    localStorageCache = null;
     return;
   }
   try {
     const settings = await loadRuntimeSettings();
     runtimeBase = normalizeBase(settings?.server_url);
+    runtimeMode = settings?.mode ?? null;
   } catch {
     runtimeBase = null;
+    runtimeMode = null;
+  }
+  try {
+    localStorageCache = await tauriInvoke<LocalStorage>('load_local_storage');
+  } catch {
+    localStorageCache = null;
   }
 }
 

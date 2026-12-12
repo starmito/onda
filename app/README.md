@@ -95,12 +95,20 @@ librería del ejecutable.
 | `load_track` | `(engine, path) -> Result<TrackInfo, String>` | Decodifica y prepara la pista.      |
 | `list_local_stem_groups` | `(stems_dir) -> Result<Vec<StemGroup>, String>` | Lista carpetas locales con audio (sin red). |
 | `import_local_stem_group` | `(engine, stems_dir, group) -> Result<ImportResult, String>` | Lee un grupo del disco y lo mezcla (sin red). |
+| `list_local_inputs` | `(app, input_dir, include?) -> Result<Vec<InputEntry>, String>` | Lista entradas locales (input y, si se pide, projects). Sin red. |
+| `save_local_input` | `(input_dir, name, data) -> Result<InputEntry, String>` | Guarda un fichero de audio local. |
+| `delete_local_input` | `(input_dir, name) -> Result<(), String>` | Borra un fichero de audio local. |
+| `list_local_results` | `(stems_dir) -> Result<Vec<ResultsGroup>, String>` | Agrupa carpetas de stems como resultados. Sin red. |
+| `list_local_stems` | `(stems_dir) -> Result<StemsResponse, String>` | `{ output, pitch }` desde el disco local. |
+| `download_results_to_local` | `(base_url, token, song, stems_dir) -> Result<Vec<String>, String>` | Descarga a disco los resultados de una inferencia (única llamada de red, además de separar). |
 | `play` / `pause` / `stop` | `(engine) -> Result<(), String>` / `()` | Control del transporte.        |
 | `seek` | `(engine, seconds: f64)`                    | Salto de posición, clampeado.       |
 | `transport_state` | `(engine) -> TransportState`            | Estado, posición y duración.        |
 
-`Settings { server_url: String, server_token: String, mode: String, stems_dir: String }`,
-con valores por defecto `server_url = "http://127.0.0.1:3000"` (banco `:3001` en
-desarrollo), `server_token = ""`, `mode = "server"` y
-`stems_dir = "~/Onda/stems"`. El DAW solo usa `stems_dir`; nunca habla con el
-servidor.
+`Settings { server_url, server_token, mode, storage: LocalStorage }`, con las
+carpetas (`input`, `stems`, `projects`, `exports`, `cache`, `models`, `logs`)
+bajo `~/Onda` por defecto. El servidor solo se usa para inferencia: listar,
+reproducir y borrar son siempre locales. Pendiente para una próxima pasada:
+migrar el listado de **pitch** (`input_rubberband_dir` y subcarpetas de stems)
+al disco local; mientras tanto, en la app nativa no se lista el servidor.
+
