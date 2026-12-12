@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Select from './Select.svelte';
+  import { getApiBase, loadRuntimeSettings } from './runtimeConfig';
 
   type TrackInfo = {
     name: string;
@@ -8,10 +10,35 @@
     channels: number;
   };
 
+  type TrackRow = TrackInfo & {
+    id: number;
+    gain_db: number;
+    pan: number;
+    mute: boolean;
+    solo: boolean;
+    level: number;
+  };
+
   type TransportInfo = {
     state: string;
     position_secs: number;
     duration_secs: number;
+  };
+
+  type StemGroups = {
+    output: Record<string, string[]>;
+    pitch: Record<string, string[]>;
+  };
+
+  type ImportResult = {
+    tracks: TrackInfo[];
+    warning?: string | null;
+  };
+
+  type Levels = {
+    tracks: number[];
+    master: number;
+    clipping: boolean;
   };
 
   interface Props {
@@ -23,7 +50,15 @@
   let native = $state(false);
   let busy = $state(false);
   let error = $state('');
-  let track = $state<TrackInfo | null>(null);
+  let warning = $state('');
+  let tracks = $state<TrackRow[]>([]);
+  let groups = $state<StemGroups>({ output: {}, pitch: {} });
+  let selectedGroup = $state('');
+  let baseUrl = $state('');
+  let token = $state('');
+  let masterGain = $state(0);
+  let masterLevel = $state(0);
+  let clipping = $state(false);
   let transport = $state<TransportInfo>({
     state: 'stopped',
     position_secs: 0,
@@ -36,9 +71,39 @@
 
   const position = $derived(dragging ? scrub : transport.position_secs);
   const duration = $derived(
-    transport.duration_secs > 0 ? transport.duration_secs : (track?.duration_secs ?? 0),
+    transport.duration_secs > 0
+      ? transport.duration_secs
+      : tracks.reduce((max, item) => Math.max(max, item.duration_secs), 0),
   );
   const playing = $derived(transport.state === 'playing');
+  const hasTrack = $derived(tracks.length > 0 || duration > 0);
+  const headerName = $derived(
+    tracks.length === 0 ? '' : tracks.length === 1 ? tracks[0].name : `${tracks.length} pistas`,
+  );
+  const headerMeta = $derived(
+    tracks.length === 1 ? `${tracks[0].sample_rate} Hz · ${tracks[0].channels} canales` : '',
+  );
+
+  const groupSections = $derived.by(() => {
+    const sections: { label: string; options: { value: string; label: string }[] }[] = [];
+    const outputKeys = Object.keys(groups.output).filter(
+      (key) => !/ \(pitch [^)]*\)$/.test(key),
+    );
+    if (outputKeys.length > 0) {
+      sections.push({
+        label: 'Grupos',
+        options: outputKeys.map((key) => ({ value: key, label: key })),
+      });
+    }
+    const pitchKeys = Object.keys(groups.pitch);
+    if (pitchKeys.length > 0) {
+      sections.push({
+        label: 'Subgrupos de tono',
+        options: pitchKeys.map((key) => ({ value: key, label: key })),
+      });
+    }
+    return sections;
+  });
 
   function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
     const tauri = (window as { __TAURI__?: unknown }).__TAURI__ as
@@ -65,12 +130,59 @@
     return `${String(minutes).padStart(2, '0')}:${rest.toFixed(3).padStart(6, '0')}`;
   }
 
+  function displayName(name: string): string {
+    return name.replace(/\.[^.]+$/, '');
+  }
+
+  function toRow(info: TrackInfo, id: number): TrackRow {
+    return {
+      ...info,
+      id,
+      gain_db: 0,
+      pan: 0,
+      mute: false,
+      solo: false,
+      level: 0,
+    };
+  }
+
+  function applyLevels(levels: Levels) {
+    masterLevel = levels.master ?? 0;
+    clipping = Boolean(levels.clipping);
+    const list = levels.tracks ?? [];
+    tracks.forEach((row, index) => {
+      row.level = list[index] ?? 0;
+    });
+  }
+
   async function refresh() {
     try {
       transport = await invoke<TransportInfo>('transport_state');
+      const levels = await invoke<Levels>('track_levels').catch(() => null);
+      if (levels) applyLevels(levels);
     } catch (err) {
       fail(err);
     }
+  }
+
+  async function loadGroups() {
+    if (!native) return;
+    try {
+      const settings = await loadRuntimeSettings().catch(() => null);
+      token = settings?.server_token ?? '';
+      baseUrl = getApiBase();
+      const result = await invoke<StemGroups>('list_stem_groups', { baseUrl, token });
+      groups = {
+        output: result?.output ?? {},
+        pitch: result?.pitch ?? {},
+      };
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  function filesForGroup(group: string): string[] {
+    return groups.output[group] ?? groups.pitch[group] ?? [];
   }
 
   async function openAudio() {
@@ -79,12 +191,55 @@
     try {
       const path = await invoke<string | null>('open_audio_dialog');
       if (!path) return;
-      track = await invoke<TrackInfo>('load_track', { path });
+      const info = await invoke<TrackInfo>('load_track', { path });
+      tracks = [toRow(info, 0)];
+      warning = '';
       await refresh();
     } catch (err) {
       fail(err);
     } finally {
       busy = false;
+    }
+  }
+
+  async function importGroup() {
+    if (!selectedGroup) return;
+    error = '';
+    warning = '';
+    busy = true;
+    try {
+      const files = filesForGroup(selectedGroup);
+      if (files.length === 0) {
+        throw new Error('El grupo seleccionado no tiene ficheros');
+      }
+      const result = await invoke<ImportResult>('import_stem_group', {
+        baseUrl: baseUrl || getApiBase(),
+        token,
+        group: selectedGroup,
+        files,
+      });
+      const infos = result?.tracks ?? [];
+      tracks = infos.map((info, index) => toRow(info, index));
+      warning = result?.warning ?? '';
+      await refresh();
+    } catch (err) {
+      fail(err);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function clearMixer() {
+    error = '';
+    warning = '';
+    try {
+      await invoke('clear_tracks');
+      tracks = [];
+      masterLevel = 0;
+      clipping = false;
+      await refresh();
+    } catch (err) {
+      fail(err);
     }
   }
 
@@ -118,6 +273,31 @@
     void send('seek', { seconds });
   }
 
+  function setGain(row: TrackRow, value: number) {
+    row.gain_db = value;
+    void invoke('set_track_gain', { id: row.id, db: value }).catch(fail);
+  }
+
+  function setPan(row: TrackRow, value: number) {
+    row.pan = value;
+    void invoke('set_track_pan', { id: row.id, pan: value }).catch(fail);
+  }
+
+  function toggleMute(row: TrackRow) {
+    row.mute = !row.mute;
+    void invoke('set_track_mute', { id: row.id, mute: row.mute }).catch(fail);
+  }
+
+  function toggleSolo(row: TrackRow) {
+    row.solo = !row.solo;
+    void invoke('set_track_solo', { id: row.id, solo: row.solo }).catch(fail);
+  }
+
+  function setMaster(value: number) {
+    masterGain = value;
+    void invoke('set_master_gain', { db: value }).catch(fail);
+  }
+
   function onScrubStart() {
     dragging = true;
     scrub = transport.position_secs;
@@ -137,7 +317,7 @@
   }
 
   function togglePlay() {
-    if (!track) return;
+    if (!hasTrack) return;
     if (playing) pause();
     else play();
   }
@@ -171,6 +351,7 @@
   onMount(() => {
     native = typeof window !== 'undefined' && Boolean(window.__TAURI__);
     if (native) {
+      void loadGroups();
       void refresh();
       pollTimer = setInterval(() => {
         void refresh();
@@ -189,9 +370,11 @@
   <header class="transport-header">
     <div class="track-title">
       <h2>DAW</h2>
-      {#if track}
-        <span class="track-name" title={track.name}>{track.name}</span>
-        <span class="track-meta">{track.sample_rate} Hz · {track.channels} canales</span>
+      {#if headerName}
+        <span class="track-name" title={headerName}>{headerName}</span>
+        {#if headerMeta}
+          <span class="track-meta">{headerMeta}</span>
+        {/if}
       {:else}
         <span class="track-name empty">Sin pista cargada</span>
       {/if}
@@ -207,6 +390,141 @@
 
   {#if error}
     <p class="error-banner" role="alert">{error}</p>
+  {/if}
+
+  {#if warning}
+    <p class="warning-banner" role="status">{warning}</p>
+  {/if}
+
+  <section class="import-bar">
+    <Select
+      bind:value={selectedGroup}
+      groups={groupSections}
+      placeholder="Elige un grupo de stems"
+      ariaLabel="Grupo de stems"
+      disabled={!native || groupSections.length === 0}
+      class="group-select"
+    />
+    <button
+      class="btn"
+      type="button"
+      onclick={() => void importGroup()}
+      disabled={!native || busy || !selectedGroup}
+    >
+      Importar grupo
+    </button>
+    {#if tracks.length > 0}
+      <button
+        class="btn secondary clear"
+        type="button"
+        onclick={() => void clearMixer()}
+        disabled={!native || busy}
+      >
+        Vaciar mezclador
+      </button>
+    {/if}
+  </section>
+
+  {#if tracks.length > 0}
+    <section class="mixer" aria-label="Mesa de mezclas">
+      <div class="mixer-head">
+        <span class="col-name">Pista</span>
+        <span class="col-toggles">M/S</span>
+        <span class="col-gain">Gain (dB)</span>
+        <span class="col-pan">Pan</span>
+        <span class="col-meter">Nivel</span>
+      </div>
+      {#each tracks as row (row.id)}
+        <div class="mixer-track" data-index={row.id}>
+          <span class="mixer-name" title={row.name}>{displayName(row.name)}</span>
+          <span class="mixer-toggles">
+            <button
+              type="button"
+              class="toggle mute"
+              class:active={row.mute}
+              aria-pressed={row.mute}
+              title="Mute"
+              onclick={() => toggleMute(row)}
+            >
+              M
+            </button>
+            <button
+              type="button"
+              class="toggle solo"
+              class:active={row.solo}
+              aria-pressed={row.solo}
+              title="Solo"
+              onclick={() => toggleSolo(row)}
+            >
+              S
+            </button>
+          </span>
+          <span class="mixer-gain">
+            <input
+              class="gain-slider"
+              type="range"
+              min="-60"
+              max="12"
+              step="0.5"
+              value={row.gain_db}
+              aria-label={`Ganancia de ${displayName(row.name)}`}
+              oninput={(event) => setGain(row, Number((event.currentTarget as HTMLInputElement).value))}
+            />
+            <span class="value">{row.gain_db.toFixed(1)}</span>
+          </span>
+          <span class="mixer-pan">
+            <input
+              class="pan-slider"
+              type="range"
+              min="-1"
+              max="1"
+              step="0.01"
+              value={row.pan}
+              aria-label={`Pan de ${displayName(row.name)}`}
+              oninput={(event) => setPan(row, Number((event.currentTarget as HTMLInputElement).value))}
+            />
+            <span class="value">{row.pan.toFixed(2)}</span>
+          </span>
+          <span class="mixer-meter" aria-hidden="true">
+            <span
+              class="meter-fill"
+              class:hot={row.level >= 0.99}
+              style={`width: ${Math.min(100, Math.max(0, row.level * 100))}%`}
+            ></span>
+          </span>
+        </div>
+      {/each}
+
+      <div class="mixer-master">
+        <span class="col-name">Master</span>
+        <span class="col-toggles">
+          {#if clipping}
+            <span class="clip-badge" role="status">CLIP</span>
+          {/if}
+        </span>
+        <span class="mixer-gain">
+          <input
+            class="master-gain"
+            type="range"
+            min="-60"
+            max="12"
+            step="0.5"
+            value={masterGain}
+            aria-label="Ganancia master"
+            oninput={(event) => setMaster(Number((event.currentTarget as HTMLInputElement).value))}
+          />
+          <span class="value">{masterGain.toFixed(1)}</span>
+        </span>
+        <span class="col-pan"></span>
+        <span class="mixer-meter master-meter" aria-hidden="true">
+          <span
+            class="meter-fill"
+            class:hot={masterLevel >= 0.99}
+            style={`width: ${Math.min(100, Math.max(0, masterLevel * 100))}%`}
+          ></span>
+        </span>
+      </div>
+    </section>
   {/if}
 
   <section class="surface">
@@ -236,7 +554,7 @@
         class="btn control play"
         type="button"
         onclick={play}
-        disabled={!native || !track || playing}
+        disabled={!native || !hasTrack || playing}
         title="Play (Espacio)"
       >
         Play
@@ -245,7 +563,7 @@
         class="btn control pause"
         type="button"
         onclick={pause}
-        disabled={!native || !track || !playing}
+        disabled={!native || !hasTrack || !playing}
         title="Pause (Espacio)"
       >
         Pause
@@ -254,7 +572,7 @@
         class="btn control stop"
         type="button"
         onclick={stop}
-        disabled={!native || !track}
+        disabled={!native || !hasTrack}
         title="Stop (Escape)"
       >
         Stop
@@ -274,6 +592,7 @@
     width: 100%;
     height: 100%;
     min-height: 0;
+    overflow: auto;
   }
 
   .transport-header {
@@ -339,6 +658,175 @@
     word-break: break-word;
   }
 
+  .warning-banner {
+    margin: 0;
+    padding: 0.7rem 0.9rem;
+    border-radius: 8px;
+    border: 1px solid var(--warning, #f0ad4e);
+    background: color-mix(in srgb, var(--warning, #f0ad4e) 12%, transparent);
+    color: var(--warning, #f0ad4e);
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+
+  .import-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+
+  .import-bar :global(.group-select) {
+    min-width: 16rem;
+  }
+
+  .mixer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg-surface);
+    overflow-x: auto;
+  }
+
+  .mixer-head,
+  .mixer-track,
+  .mixer-master {
+    display: grid;
+    grid-template-columns: minmax(8rem, 1.4fr) 4.5rem minmax(9rem, 1.6fr) minmax(9rem, 1.6fr) minmax(6rem, 1fr);
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 40rem;
+  }
+
+  .mixer-head {
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
+    padding-bottom: 0.25rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .mixer-track,
+  .mixer-master {
+    padding: 0.45rem 0.35rem;
+    border-radius: 8px;
+  }
+
+  .mixer-track:nth-child(odd) {
+    background: var(--bg-card);
+  }
+
+  .mixer-master {
+    margin-top: 0.25rem;
+    border-top: 1px solid var(--border);
+    background: var(--bg-card);
+  }
+
+  .mixer-name {
+    font-weight: 600;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mixer-toggles {
+    display: flex;
+    gap: 0.3rem;
+  }
+
+  .toggle {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-weight: 700;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+
+  .toggle:hover {
+    border-color: var(--accent);
+  }
+
+  .toggle.mute.active {
+    background: var(--daw-error, #f44336);
+    border-color: var(--daw-error, #f44336);
+    color: var(--bg-primary);
+  }
+
+  .toggle.solo.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--bg-primary);
+  }
+
+  .mixer-gain,
+  .mixer-pan {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .mixer-gain input,
+  .mixer-pan input {
+    flex: 1;
+    accent-color: var(--accent);
+    min-width: 4rem;
+  }
+
+  .value {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    min-width: 3.1rem;
+    text-align: right;
+  }
+
+  .mixer-meter {
+    display: block;
+    height: 0.9rem;
+    border-radius: 4px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    overflow: hidden;
+    min-width: 4rem;
+  }
+
+  .meter-fill {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--accent);
+    transition: width 80ms linear;
+  }
+
+  .meter-fill.hot {
+    background: var(--daw-error, #f44336);
+  }
+
+  .master-meter .meter-fill {
+    background: var(--accent-light, var(--accent));
+  }
+
+  .clip-badge {
+    padding: 0.15rem 0.45rem;
+    border-radius: 4px;
+    background: var(--daw-error, #f44336);
+    color: var(--bg-primary);
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
   .surface {
     display: flex;
     flex-direction: column;
@@ -347,8 +835,6 @@
     border: 1px solid var(--border);
     border-radius: 12px;
     background: var(--bg-surface);
-    flex: 1;
-    min-height: 0;
     justify-content: center;
   }
 

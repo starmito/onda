@@ -5,18 +5,48 @@ import DawTransport from './DawTransport.svelte';
 let target: HTMLDivElement;
 let invokeMock: ReturnType<typeof vi.fn>;
 
+type TrackInfo = {
+  name: string;
+  duration_secs: number;
+  sample_rate: number;
+  channels: number;
+};
+
+type StemGroups = { output: Record<string, string[]>; pitch: Record<string, string[]> };
+
+let groupsResponse: StemGroups;
+let importTracks: TrackInfo[];
+let levelsResponse: { tracks: number[]; master: number; clipping: boolean };
+
 const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 function calls(cmd: string): unknown[][] {
   return invokeMock.mock.calls.filter((call) => call[0] === cmd);
 }
 
+function defaultTracks(): TrackInfo[] {
+  return [
+    { name: 'bass.wav', duration_secs: 10, sample_rate: 44100, channels: 2 },
+    { name: 'drums.wav', duration_secs: 10, sample_rate: 44100, channels: 2 },
+    { name: 'piano.wav', duration_secs: 10, sample_rate: 44100, channels: 2 },
+  ];
+}
+
 function stubTauri() {
   let state = 'stopped';
   let position = 0;
 
+  groupsResponse = {
+    output: { 'OJOS NEGROS(+1)': ['bass.wav', 'drums.wav', 'piano.wav'] },
+    pitch: {},
+  };
+  importTracks = defaultTracks();
+  levelsResponse = { tracks: [0.3, 0.2, 0.1], master: 0.4, clipping: false };
+
   invokeMock = vi.fn((cmd: string, args?: Record<string, unknown>) => {
     switch (cmd) {
+      case 'load_settings':
+        return Promise.resolve({ server_url: '', server_token: '', mode: 'server' });
       case 'open_audio_dialog':
         return Promise.resolve('/music/song.wav');
       case 'load_track':
@@ -32,6 +62,14 @@ function stubTauri() {
           position_secs: position,
           duration_secs: 12.5,
         });
+      case 'track_levels':
+        return Promise.resolve(levelsResponse);
+      case 'list_stem_groups':
+        return Promise.resolve(groupsResponse);
+      case 'import_stem_group':
+        return Promise.resolve({ tracks: importTracks, warning: null });
+      case 'clear_tracks':
+        return Promise.resolve(undefined);
       case 'play':
         state = 'playing';
         return Promise.resolve(undefined);
@@ -69,6 +107,18 @@ function button(label: string): HTMLButtonElement {
 
 async function openTrack() {
   button('Abrir audio').click();
+  await flush();
+}
+
+async function chooseGroup(label: string) {
+  const trigger = target.querySelector('.select-trigger') as HTMLButtonElement;
+  trigger.click();
+  await flush();
+  const option = Array.from(target.querySelectorAll('.select-option')).find((el) =>
+    el.textContent?.includes(label),
+  );
+  if (!option) throw new Error(`No existe la opción ${label}`);
+  (option as HTMLButtonElement).click();
   await flush();
 }
 
@@ -129,7 +179,7 @@ describe('DawTransport', () => {
     await flush();
     await openTrack();
 
-    const progress = target.querySelector('input[type="range"]') as HTMLInputElement;
+    const progress = target.querySelector('input.progress') as HTMLInputElement;
     progress.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     progress.value = '3.5';
     progress.dispatchEvent(new Event('input', { bubbles: true }));
@@ -156,6 +206,9 @@ describe('DawTransport', () => {
       if (cmd === 'transport_state') {
         return Promise.resolve({ state: 'stopped', position_secs: 0, duration_secs: 0 });
       }
+      if (cmd === 'load_settings') {
+        return Promise.resolve({ server_url: '', server_token: '', mode: 'server' });
+      }
       return Promise.reject(new Error('fallo de audio'));
     });
 
@@ -177,6 +230,98 @@ describe('DawTransport', () => {
     await flush();
 
     expect(target.querySelector('.notice')?.textContent).toContain('solo disponible en la app nativa');
+
+    unmount(app);
+  });
+
+  it('lista grupos y subgrupos de tono en el desplegable', async () => {
+    stubTauri();
+    groupsResponse = {
+      output: { 'Grupo A': ['vocals.wav', 'drums.wav'] },
+      pitch: { 'Grupo A (pitch +1)': ['vocals.wav'] },
+    };
+    const app = render();
+    await flush();
+
+    const trigger = target.querySelector('.select-trigger') as HTMLButtonElement;
+    trigger.click();
+    await flush();
+
+    const text = target.querySelector('.select-panel')?.textContent ?? '';
+    expect(text).toContain('Grupos');
+    expect(text).toContain('Subgrupos de tono');
+    expect(text).toContain('Grupo A');
+    expect(text).toContain('Grupo A (pitch +1)');
+
+    unmount(app);
+  });
+
+  it('importa un grupo de stems y muestra una pista por stem', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+
+    await chooseGroup('OJOS NEGROS(+1)');
+    button('Importar grupo').click();
+    await flush();
+
+    expect(calls('import_stem_group').length).toBe(1);
+    expect(calls('import_stem_group')[0][1]).toMatchObject({
+      group: 'OJOS NEGROS(+1)',
+      files: ['bass.wav', 'drums.wav', 'piano.wav'],
+    });
+
+    const rows = target.querySelectorAll('.mixer-track');
+    expect(rows.length).toBe(3);
+    expect(rows[0].querySelector('.mixer-name')?.textContent).toBe('bass');
+
+    unmount(app);
+  });
+
+  it('M/S/gain/pan llaman a los comandos correctos', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+    await openTrack();
+
+    const row = target.querySelector('.mixer-track') as HTMLElement;
+    const [muteButton, soloButton] = Array.from(row.querySelectorAll('.toggle')) as HTMLButtonElement[];
+
+    muteButton.click();
+    await flush();
+    expect(calls('set_track_mute')[0][1]).toEqual({ id: 0, mute: true });
+    expect(muteButton.getAttribute('aria-pressed')).toBe('true');
+
+    soloButton.click();
+    await flush();
+    expect(calls('set_track_solo')[0][1]).toEqual({ id: 0, solo: true });
+
+    const gain = row.querySelector('.gain-slider') as HTMLInputElement;
+    gain.value = '-6';
+    gain.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+    expect(calls('set_track_gain')[0][1]).toEqual({ id: 0, db: -6 });
+
+    const pan = row.querySelector('.pan-slider') as HTMLInputElement;
+    pan.value = '0.5';
+    pan.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+    expect(calls('set_track_pan')[0][1]).toEqual({ id: 0, pan: 0.5 });
+
+    unmount(app);
+  });
+
+  it('muestra los medidores y el clipping del master', async () => {
+    stubTauri();
+    levelsResponse = { tracks: [0.5, 0.2, 0.1], master: 1.2, clipping: true };
+    const app = render();
+    await flush();
+    await openTrack();
+    await flush();
+
+    expect(target.querySelector('.clip-badge')?.textContent).toBe('CLIP');
+    const fills = target.querySelectorAll('.meter-fill');
+    expect(fills.length).toBeGreaterThan(0);
 
     unmount(app);
   });
