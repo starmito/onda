@@ -8,6 +8,8 @@
 
 ### Añadido
 
+- ui: Insignias de impacto en las deslizaderas de flags <!-- c:e18d273 -->
+- api: Cada flag declara su impacto en calidad y VRAM <!-- c:f889992 -->
 - ui: Cabecera más grande (título, versión y tipo de inferencia) <!-- c:2f42dd4 -->
 - ui: La base tipográfica sube 2 px y escala con el viewport <!-- c:7f18471 -->
 - ui: Pestaña Sistema con los márgenes de VRAM y RAM <!-- c:8c04576 -->
