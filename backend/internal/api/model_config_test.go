@@ -835,3 +835,71 @@ func TestBuildStepPipelineArgs_OnnxModel(t *testing.T) {
 	}
 }
 
+func TestKnownFlagsDeclareImpact(t *testing.T) {
+	const minDescriptionLen = 140
+	for name, def := range knownFlags {
+		if name == "device" {
+			continue
+		}
+		if def.Impact == nil {
+			t.Errorf("flag %q has nil impact, want a quality/VRAM impact", name)
+			continue
+		}
+		if !validImpactScore(def.Impact.Quality) {
+			t.Errorf("flag %q quality impact = %d, want -3..3", name, def.Impact.Quality)
+		}
+		if !validImpactScore(def.Impact.VRAM) {
+			t.Errorf("flag %q vram impact = %d, want -3..3", name, def.Impact.VRAM)
+		}
+		if len(def.Description) < minDescriptionLen {
+			t.Errorf("flag %q description is %d chars, want >= %d", name, len(def.Description), minDescriptionLen)
+		}
+	}
+}
+
+func TestDeviceFlagHasNoImpact(t *testing.T) {
+	if knownFlags["device"].Impact != nil {
+		t.Errorf("device impact = %+v, want nil", knownFlags["device"].Impact)
+	}
+}
+
+func TestCopyFlagDefCopiesImpact(t *testing.T) {
+	original := copyFlagDef(knownFlags["segment_size"])
+	if original.Impact == nil {
+		t.Fatal("segment_size impact is nil, want a value to copy")
+	}
+	copied := copyFlagDef(original)
+	if copied.Impact == original.Impact {
+		t.Fatal("copyFlagDef shares the impact pointer, want a deep copy")
+	}
+	originalQuality := original.Impact.Quality
+	copied.Impact.Quality = -3
+	if original.Impact.Quality != originalQuality {
+		t.Errorf("mutating the copy changed the original impact: got %d, want %d", original.Impact.Quality, originalQuality)
+	}
+}
+
+func validImpactScore(v int) bool {
+	return v >= -3 && v <= 3
+}
+
+func TestMergeKnownFlagMetadataOverlaysCanonicalText(t *testing.T) {
+	stale := map[string]modelFlagDef{
+		"jobs":   {Default: 8, Description: "descripción antigua"},
+		"device": {Default: "cuda", Description: "dispositivo antiguo"},
+	}
+	merged := mergeKnownFlagMetadata(stale)
+
+	if merged["jobs"].Description != knownFlags["jobs"].Description {
+		t.Errorf("jobs description = %q, want canonical text", merged["jobs"].Description)
+	}
+	if merged["jobs"].Impact == nil {
+		t.Fatal("jobs impact is nil, want canonical impact")
+	}
+	if merged["device"].Impact != nil {
+		t.Errorf("device impact = %+v, want nil", merged["device"].Impact)
+	}
+	if stale["jobs"].Description != "descripción antigua" {
+		t.Errorf("source map was mutated: jobs description = %q", stale["jobs"].Description)
+	}
+}

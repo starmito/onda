@@ -31,6 +31,17 @@ type ModelFlagValue struct {
 	Description string      `json:"description,omitempty"`
 	Affects     []string    `json:"affects,omitempty"`
 	BetterSide  string      `json:"better_side,omitempty"`
+	Impact      *flagImpact `json:"impact,omitempty"`
+}
+
+// flagImpact describes how raising a flag's value affects quality and VRAM.
+// Quality and VRAM are signed scores in the -3..3 range; the sign reflects the
+// effect of increasing the value. Measured is true only when a real benchmark
+// backs the score (everything else is an estimate).
+type flagImpact struct {
+	Quality  int  `json:"quality"`
+	VRAM     int  `json:"vram"`
+	Measured bool `json:"measured"`
 }
 
 // ModelFlagsResponse is returned by GET /api/models/{name}/config.
@@ -54,6 +65,7 @@ type modelFlagDef struct {
 	Description string      `json:"description,omitempty"`
 	Affects     []string    `json:"affects,omitempty"`
 	BetterSide  string      `json:"better_side,omitempty"`
+	Impact      *flagImpact `json:"impact,omitempty"`
 }
 
 // knownFlags holds the generic ranges, defaults and user-facing metadata for
@@ -67,9 +79,10 @@ var knownFlags = map[string]modelFlagDef{
 		Step:        1,
 		Editable:    true,
 		Type:        "int",
-		Description: "Número de muestras de audio que el modelo procesa en cada ventana de análisis. Valores mayores suelen mejorar la calidad hasta el óptimo del modelo, pero consumen más VRAM.",
+		Description: "Ventana de audio que el modelo analiza de una vez. Al subirla, ve más contexto y separa mejor fuentes parecidas (menos cortes y menos «bombeo»), hasta el tamaño con el que se entrenó; por encima de ese óptimo no suele mejorar. En VRAM es el flag más caro: la atención compara todos los instantes de la ventana entre sí, así que la memoria de las activaciones crece de forma aproximadamente cuadrática —doblar el tamaño puede cuadruplicar esa parte—; el total sube menos porque el modelo y el audio ocupan una parte fija.",
 		Affects:     []string{"quality", "vram"},
 		BetterSide:  "quality",
+		Impact:      &flagImpact{Quality: 2, VRAM: 3, Measured: false},
 	},
 	"num_overlap": {
 		Default:     4,
@@ -78,9 +91,10 @@ var knownFlags = map[string]modelFlagDef{
 		Step:        1,
 		Editable:    true,
 		Type:        "int",
-		Description: "Número de ventanas solapadas entre segmentos consecutivos. Más solapamiento reduce artefactos de costura y mejora la calidad, a costa de más VRAM y tiempo de proceso.",
+		Description: "Cuántas ventanas se solapan entre segmentos consecutivos. Al subirlo, las transiciones entre segmentos son más suaves (menos costuras audibles), a cambio de procesar cada instante varias veces: el tiempo crece de forma casi proporcional. En VRAM el efecto es moderado: se acumulan más ventanas solapadas y hay más segmentos en vuelo, pero no se multiplica como el tamaño de la ventana.",
 		Affects:     []string{"quality", "vram"},
 		BetterSide:  "quality",
+		Impact:      &flagImpact{Quality: 1, VRAM: 1, Measured: false},
 	},
 	"chunk_size": {
 		Default:     0,
@@ -89,9 +103,10 @@ var knownFlags = map[string]modelFlagDef{
 		Step:        1,
 		Editable:    true,
 		Type:        "int",
-		Description: "Duración máxima de cada trozo procesado, en segundos. 0 procesa la canción entera de una vez (máxima calidad, más VRAM).",
+		Description: "Trocea la canción en bloques de N segundos; 0 = canción entera. Al subirlo (más troceado) no ganas calidad: añades costuras entre trozos y puedes recortar el contexto. En VRAM es el único que va al revés: trozos pequeños evitan acumular toda la salida en la GPU, pero al final el resultado completo se copia al dispositivo, así que la memoria sigue creciendo con la duración del tema. Para máxima calidad y máxima VRAM, 0; para acotar memoria, trozos pequeños.",
 		Affects:     []string{"quality", "vram"},
 		BetterSide:  "quality",
+		Impact:      &flagImpact{Quality: -1, VRAM: -2, Measured: false},
 	},
 	"batch_size": {
 		Default:     1,
@@ -100,16 +115,17 @@ var knownFlags = map[string]modelFlagDef{
 		Step:        1,
 		Editable:    true,
 		Type:        "int",
-		Description: "Número de segmentos procesados a la vez. Valores mayores aceleran la separación y usan más VRAM, sin cambiar la calidad del resultado.",
+		Description: "Segmentos procesados simultáneamente. Al subirlo no cambia la calidad: acelera hasta que la GPU se satura. En VRAM se paga directamente: cada segmento en vuelo ocupa su parte y el crecimiento es aproximadamente lineal con el número de segmentos. Medido en 6-stem, pasar de 1 a 2 añade ~1,1 GB con un clip de 45 s y ~2,5 GB con 6 min; de 2 a 8 no hay medición, pero el coste sigue subiendo con cada segmento.",
 		Affects:     []string{"vram", "speed"},
 		BetterSide:  "vram",
+		Impact:      &flagImpact{Quality: 0, VRAM: 3, Measured: true},
 	},
 	"device": {
 		Default:     "cuda",
 		Editable:    true,
 		Type:        "choice",
 		Choices:     []string{"cuda", "cpu"},
-		Description: "Dispositivo de cálculo: CUDA (GPU) o CPU.",
+		Description: "Dispositivo de cálculo. CUDA usa la GPU: rápido, limitado por su VRAM. CPU usa la RAM del sistema y es mucho más lento; úsalo solo como reserva si no hay GPU o el modelo no cabe.",
 	},
 	"shifts": {
 		Default:     1,
@@ -118,9 +134,10 @@ var knownFlags = map[string]modelFlagDef{
 		Step:        1,
 		Editable:    true,
 		Type:        "int",
-		Description: "Número de predicciones con pequeños desplazamientos temporales que se promedian. Aumentar mejora la calidad a costa de mucho más tiempo.",
+		Description: "Predicciones con pequeños desplazamientos temporales que se promedian. Al subirlo reduces artefactos y metales, con mejora decreciente. En VRAM no cambia: las pasadas son secuenciales, no simultáneas; lo que sube es el tiempo, casi proporcional al número de shifts.",
 		Affects:     []string{"quality", "speed"},
 		BetterSide:  "quality",
+		Impact:      &flagImpact{Quality: 2, VRAM: 0, Measured: false},
 	},
 	"segment": {
 		Default:     0,
@@ -129,9 +146,10 @@ var knownFlags = map[string]modelFlagDef{
 		Step:        1,
 		Editable:    true,
 		Type:        "int",
-		Description: "Longitud de los segmentos analizados por Demucs, en segundos. 0 deja que el modelo elija automáticamente. Valores mayores suelen dar mejor calidad hasta el óptimo del modelo.",
+		Description: "Duración del segmento que procesa Demucs; 0 lo elige el modelo. Al subirlo, más contexto y mejor calidad hasta el óptimo del modelo. En VRAM es el que manda en Demucs: la memoria de las activaciones crece con la longitud del segmento, así que es el primer valor que hay que bajar si no cabe.",
 		Affects:     []string{"quality"},
 		BetterSide:  "quality",
+		Impact:      &flagImpact{Quality: 2, VRAM: 3, Measured: false},
 	},
 	"jobs": {
 		Default:     1,
@@ -140,9 +158,10 @@ var knownFlags = map[string]modelFlagDef{
 		Step:        1,
 		Editable:    true,
 		Type:        "int",
-		Description: "Número de trabajos paralelos durante la separación. Más trabajos aceleran el proceso pero no afectan la calidad.",
+		Description: "Trabajos en paralelo. Al subirlo acelera y no cambia la calidad. En VRAM se multiplica: cada trabajo carga su copia del modelo y sus activaciones, así que N trabajos en la misma GPU pueden pedir cerca de N veces la VRAM de uno. En GPU única déjalo en 1; solo tiene sentido en CPU o con varias GPU.",
 		Affects:     []string{"speed"},
 		BetterSide:  "speed",
+		Impact:      &flagImpact{Quality: 0, VRAM: 3, Measured: false},
 	},
 }
 
@@ -176,7 +195,31 @@ func loadModelManifestFlags(name string) (map[string]modelFlagDef, bool) {
 		}
 		return nil, false
 	}
-	return manifest.Flags, true
+	return mergeKnownFlagMetadata(manifest.Flags), true
+}
+
+// mergeKnownFlagMetadata overlays the canonical user-facing metadata
+// (description and impact) from knownFlags on top of a manifest's flags.
+// Manifests are generated once, when a model is installed, so their stored
+// descriptions and impacts can lag behind knownFlags; the manifest stays the
+// source of truth for the flag set, defaults and ranges, while the canonical
+// help text and impact scores come from knownFlags.
+func mergeKnownFlagMetadata(flags map[string]modelFlagDef) map[string]modelFlagDef {
+	out := make(map[string]modelFlagDef, len(flags))
+	for name, def := range flags {
+		def = copyFlagDef(def)
+		if known, ok := knownFlags[name]; ok {
+			def.Description = known.Description
+			if known.Impact != nil {
+				copied := *known.Impact
+				def.Impact = &copied
+			} else {
+				def.Impact = nil
+			}
+		}
+		out[name] = def
+	}
+	return out
 }
 
 // builtInHtdemucsFtManifestFlags returns the canonical flag set for the
@@ -277,6 +320,10 @@ func copyFlagDef(def modelFlagDef) modelFlagDef {
 		copied := make([]string, len(def.Affects))
 		copy(copied, def.Affects)
 		def.Affects = copied
+	}
+	if def.Impact != nil {
+		copied := *def.Impact
+		def.Impact = &copied
 	}
 	return def
 }
@@ -491,6 +538,7 @@ func getModelFlagsResponse(name string) (*ModelFlagsResponse, error) {
 			Description: def.Description,
 			Affects:     def.Affects,
 			BetterSide:  def.BetterSide,
+			Impact:      def.Impact,
 		})
 	}
 
