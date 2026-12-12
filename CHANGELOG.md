@@ -8,6 +8,8 @@
 
 ### Añadido
 
+- app: Normaliza los ajustes de inferencia y defiende el modo local <!-- c:f277784 -->
+- settings: Mueve el servidor de inferencia a Sistema con modo local/servidor <!-- c:b59b68c -->
 - settings: Puente de configuracion runtime y pantalla Aplicacion <!-- c:b356411 -->
 - app: Esqueleto Tauri 2 con comandos de ajustes <!-- c:cceda69 -->
 - help: Enlace al repositorio en la pagina de Ayuda <!-- c:f92157e -->
@@ -20,6 +22,7 @@
 
 ### Interno
 
+- e2e: Actualiza el E2E de ajustes de inferencia a la pestana Sistema <!-- c:5208cbe -->
 - app: Requisitos y comandos de la app nativa <!-- c:b25ca33 -->
 - Actualiza el roadmap y documenta el editor multipista <!-- c:ea0edeb -->
 
