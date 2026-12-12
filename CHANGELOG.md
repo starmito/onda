@@ -1,39 +1,48 @@
 # Changelog
 
-## [Unreleased]
+## [v3.5.21] - 2026-12-12
 
 ### Novedades
 
-<!-- Escribe aquí, en cristiano, lo que verá el usuario en el aviso. -->
+- **«Continuar de todos modos» funciona siempre.** Cuando la GPU se queda sin memoria y el trabajo espera, el botón retoma ese mismo trabajo aunque la fila se haya quedado sin marcar por el camino. Antes, a veces respondía «marca al menos un archivo».
+- **La cola ya no se cancela sola.** Si no hay ningún trabajo bloqueado que continuar, el aviso lo dice y la cola se queda como estaba.
+- **Ajustes más claros.** Cada opción de los modelos indica con flechas si al subirla cambia la calidad y la VRAM, y marca con `est.` lo que es una estimación.
+- **La GPU de Ayuda dice el modelo real.** Muestra la tarjeta con su memoria (por ejemplo, NVIDIA GeForce RTX 3070 · 8,0 GB), no el nombre de la herramienta que la consulta.
+- **Mejor en pantallas grandes y pequeñas.** La barra lateral deja de crecer en 4K, la nota del gráfico Calidad/VRAM ya no se solapa con las etiquetas y las pestañas de Ajustes usan todo el ancho.
 
 ### Añadido
 
-- ui: Insignias de impacto en las deslizaderas de flags <!-- c:e18d273 -->
-- api: Cada flag declara su impacto en calidad y VRAM <!-- c:f889992 -->
-- ui: Cabecera más grande (título, versión y tipo de inferencia) <!-- c:2f42dd4 -->
-- ui: La base tipográfica sube 2 px y escala con el viewport <!-- c:7f18471 -->
-- ui: Pestaña Sistema con los márgenes de VRAM y RAM <!-- c:8c04576 -->
-- api: Margen de VRAM configurable al 10 % por defecto <!-- c:03c317b -->
-- ui: Escalado real por tramos y workbench en dos columnas <!-- c:639318c -->
+- ui: Insignias de impacto en las deslizaderas de flags
+- api: Cada flag declara su impacto en calidad y VRAM
+- ui: Cabecera más grande (título, versión y tipo de inferencia)
+- ui: La base tipográfica sube 2 px y escala con el viewport
+- ui: Pestaña Sistema con los márgenes de VRAM y RAM
+- api: Margen de VRAM configurable al 10 % por defecto
+- ui: Escalado real por tramos y workbench en dos columnas
 
 ### Corregido
 
-- ui: El bloqueo por VRAM ya no desmarca la fila de la cola <!-- c:328b0fc -->
-- ui: Continuar de todos modos continúa el trabajo bloqueado, no la selección <!-- c:f7e54c6 -->
-- ui: La barra lateral deja de crecer en pantallas 4K <!-- c:c0e5227 -->
-- ui: La nota del gráfico Calidad/VRAM va en su propia línea <!-- c:3ea8a25 -->
-- api: La GPU de Ayuda muestra el modelo real, no el nombre de nvidia-smi <!-- c:0bb7553 -->
-- ui: Las pestañas de Ajustes ocupan todo el ancho, como Interfaz <!-- c:5bd9356 -->
-- ui: La cola distingue marcada-sin-ruta, evita duplicados y comparaciones por prefijo <!-- c:3d01a36 -->
-- ui: Sin topes fijos en px en Ayuda, tono, exportacion, log y ajustes <!-- c:7047768 -->
-- ui: Las pantallas de cambio de tono y ajustes usan el ancho disponible <!-- c:9540cf6 -->
-- ui: Las etiquetas de la barra se ocultan de verdad en pantallas estrechas <!-- c:45cf8da -->
+- ui: El bloqueo por VRAM ya no desmarca la fila de la cola
+- ui: Continuar de todos modos continúa el trabajo bloqueado, no la selección
+- ui: La barra lateral deja de crecer en pantallas 4K
+- ui: La nota del gráfico Calidad/VRAM va en su propia línea
+- api: La GPU de Ayuda muestra el modelo real, no el nombre de nvidia-smi
+- ui: Las pestañas de Ajustes ocupan todo el ancho, como Interfaz
+- ui: La cola distingue marcada-sin-ruta, evita duplicados y comparaciones por prefijo
+- ui: Sin topes fijos en px en Ayuda, tono, exportacion, log y ajustes
+- ui: Las pantallas de cambio de tono y ajustes usan el ancho disponible
+- ui: Las etiquetas de la barra se ocultan de verdad en pantallas estrechas
 
 ### Interno
 
-- ui: Las ocho pestañas de Ajustes con el diseño de Interfaz <!-- c:57aecc4 -->
-- ui: Estilos compartidos de Ajustes <!-- c:e17d643 -->
-- release: PATCH por defecto; MINOR y MAJOR los decide Adri <!-- c:1c7f49b -->
+- ui: Las ocho pestañas de Ajustes con el diseño de Interfaz
+- ui: Estilos compartidos de Ajustes
+- release: PATCH por defecto; MINOR y MAJOR los decide Adri
+
+
+## [Unreleased]
+
+### Novedades
 
 ## [v3.5.20] - 2026-12-10
 

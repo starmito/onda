@@ -47,7 +47,7 @@ SECTION_BY_TYPE = {
 SECTION_ORDER = ["Añadido", "Corregido", "Rendimiento", "Interno"]
 SKIP_TYPES = {"chore-release"}
 COMMIT_RE = re.compile(r"^(\w+)(?:\(([^)]*)\))?(!?):\s*(.+)$")
-MARKER_RE = re.compile(r"\s*<!--\s*c:([0-9a-f]{7,40})\s*-->\s*$")
+MARKER_RE = re.compile(r"\s*<!--\s*c:([0-9a-f]{7,40})\s*-->\s*$", re.MULTILINE)
 HEADING_RE = re.compile(r"^##\s+\[([^\]]+)\]\s*(?:-\s*(.+?))?\s*$")
 
 

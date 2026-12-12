@@ -344,7 +344,7 @@ describe('PipelineView', () => {
         id: '1',
         status: 'blocked_no_gpu',
         checked: false,
-        path: '/app/data/input/ui-test.wav',
+        path: 'ui-test.wav',
       },
     ];
     const queueJobs: QueueJob[] = [
@@ -372,7 +372,7 @@ describe('PipelineView', () => {
 
     expect(separateAudioMock).toHaveBeenCalledWith({
       preset: '6 Stems',
-      input: '/app/data/input/ui-test.wav',
+      input: 'ui-test.wav',
       force_vram: true,
       force_ram: true,
     });
@@ -388,7 +388,7 @@ describe('PipelineView', () => {
         id: 'a1',
         status: 'processing',
         checked: false,
-        path: '/app/data/input/active.wav',
+        path: 'active.wav',
       },
     ];
     const queueJobs: QueueJob[] = [
