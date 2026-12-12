@@ -4,6 +4,7 @@ Interfaz web para separar voces e instrumentos de cualquier canción usando mode
 
 ![Version](https://img.shields.io/badge/version-desde%20tags%20git-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
+[![GitHub](https://img.shields.io/badge/GitHub-starmito%2Fonda-181717?logo=github)](https://github.com/starmito/onda)
 
 ---
 
@@ -24,6 +25,10 @@ Interfaz web para separar voces e instrumentos de cualquier canción usando mode
 - 🖥️ **WebUI responsive**: Svelte 5 + backend Go
 - 🐳 **Un solo contenedor**: Python + Go + Nginx + Svelte en una misma imagen
 - 🚀 **Auto-detección GPU**: detecta CUDA → CPU automáticamente en runtime
+- 🎚️ **6 stems y subgrupos con pitch**: BS-Roformer SW separa voz, batería, bajo, guitarra, piano y otros; cada subgrupo `_pitch±N` conserva su propia carpeta
+- 📏 **VRAM real, no estimada**: mide el pico de cada modelo con tus flags, avisa si no cabe y reintenta cuando la memoria se libera
+- 🆕 **Aviso de novedades**: cada versión explica en la interfaz qué cambia, leyendo el `CHANGELOG` de la propia imagen
+- 🎛️ **Impacto de cada ajuste**: flechas de calidad/VRAM junto a cada flag, marcando lo que es estimación
 
 ---
 
@@ -230,6 +235,10 @@ Desde **Ajustes → Interfaz**:
 
 | Versión | Hitos |
 |---------|-------|
+| **v3.5.21** | «Continuar de todos modos» fiable con la fila desmarcada, GPU real en Ayuda, impacto de flags en calidad/VRAM, barra lateral en 4K y márgenes de VRAM/RAM configurables |
+| **v3.5.x** | 6 stems (BS-Roformer SW), medición real de VRAM con reintentos y bloqueo, aviso de novedades por versión, cola con estado de error, motor Roformer actualizado |
+| **v3.4.x** | Carpeta de exportación configurable, limpieza automática de temporales, calibración del guard de RAM, sweep de huérfanos seguro |
+| **v3.3.x** | Gráfico de calidad en Ajustes de Modelos, etiquetas de sliders, estado «Completado» reconstruido desde disco, progreso monótono |
 | **v3.2.x** | DAW ligero integrado (waveform, BPM, tempo, effects, piano roll MIDI, mixer), seguridad API (CORS, sanitización, path traversal), versionado desde VERSION |
 | **v3.1.x** | Fixes ROCm (retirado en v3.5.0), auto-detección GPU dinámica (HelpPage), single-container unificado, PYTHONPATH fix, GPU type-aware, Removed ResultsPanel |
 | **v3.0.0** | Multi-platform: CUDA, ROCm (retirado en v3.5.0) y CPU en un solo contenedor |
@@ -244,6 +253,7 @@ Desde **Ajustes → Interfaz**:
 
 | Fase | Versión | Descripción | Estado |
 |------|:-------:|-------------|:------:|
+| **Fase 13** | v3.6.0 | Editor multipista «Editar Audio»: importar grupos/subgrupos, cortes con silencio, tono y velocidad por pista, mezcla y exportación | En desarrollo |
 | **Fase 11** | v3.x | Empaquetado desktop: Tauri, .deb/.AppImage/.msi, Flatpak, auto-updater | Pendiente |
 | **Fase 12** | v3.x | Plugin VST3/AU: investigación frameworks (JUCE, DPF, iPlug2) | Pendiente |
 
