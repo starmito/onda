@@ -16,6 +16,7 @@
 
 ### Corregido
 
+- settings: Guardado explicito y aviso temporal <!-- c:b3d53c4 -->
 - app: Alinea devUrl con el puerto de Vite <!-- c:2bc562e -->
 - tools: El generador de CHANGELOG acepta commits sin scope <!-- c:23512be -->
 - tools: Al congelar, [Unreleased] queda antes de la version <!-- c:b00e804 -->
