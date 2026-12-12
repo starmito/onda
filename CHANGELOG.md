@@ -8,6 +8,7 @@
 
 ### Añadido
 
+- ui: Almacenamiento local en Ajustes y DAW sin selector de carpeta <!-- c:791d123 -->
 - ui: DAW lista e importa grupos locales sin red <!-- c:c8cfaff -->
 - audio: Importa grupos de stems desde el disco local <!-- c:9046494 -->
 - ui: Mesa de mezclas e importación de grupos en la pestaña DAW <!-- c:fe37b0d -->
