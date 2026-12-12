@@ -8,6 +8,8 @@
 
 ### Añadido
 
+- settings: Puente de configuracion runtime y pantalla Aplicacion <!-- c:b356411 -->
+- app: Esqueleto Tauri 2 con comandos de ajustes <!-- c:cceda69 -->
 - help: Enlace al repositorio en la pagina de Ayuda <!-- c:f92157e -->
 
 ### Corregido
@@ -17,6 +19,7 @@
 
 ### Interno
 
+- app: Requisitos y comandos de la app nativa <!-- c:b25ca33 -->
 - Actualiza el roadmap y documenta el editor multipista <!-- c:ea0edeb -->
 
 ## [v3.5.21] - 2026-12-12
