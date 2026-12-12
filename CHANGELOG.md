@@ -13,8 +13,13 @@
 
 ### Corregido
 
+- tools: El generador de CHANGELOG acepta commits sin scope <!-- c:23512be -->
 - editor: No duplicar proyectos, refrescar al cargar y no colgar el audio <!-- c:24c811e -->
 - tools: Al congelar, [Unreleased] queda antes de la version <!-- c:b00e804 -->
+
+### Interno
+
+- Actualiza el roadmap y documenta el editor multipista <!-- c:ea0edeb -->
 
 ## [v3.5.21] - 2026-12-12
 
