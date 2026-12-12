@@ -520,7 +520,8 @@
       <!-- Quality / VRAM trade-off scale -->
       <div class="quality-scale">
         <div class="quality-scale-title">Calidad / VRAM</div>
-        <div class="quality-scale-bar">
+        <div class="quality-scale-bar"></div>
+        <div class="quality-scale-legend">
           <span class="quality-scale-min">{@html IconArrowDown} Menos calidad</span>
           <span class="quality-scale-max">{@html IconArrowUp} Más calidad</span>
         </div>
@@ -956,6 +957,8 @@
 
   /* Quality / VRAM scale */
   .quality-scale {
+    display: grid;
+    row-gap: 0.4rem;
     margin-bottom: 1rem;
     padding: 0.75rem;
     background: var(--bg-surface);
@@ -967,7 +970,7 @@
     font-size: 0.8rem;
     font-weight: 600;
     color: var(--text-primary);
-    margin-bottom: 0.4rem;
+    margin-bottom: 0;
   }
 
   .quality-scale-bar {
@@ -975,30 +978,24 @@
     height: 10px;
     border-radius: 5px;
     background: linear-gradient(90deg, #2a2a4a 0%, var(--accent) 50%, #81c784 100%);
-    margin-bottom: 0.3rem;
+  }
+
+  .quality-scale-legend {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
   }
 
   .quality-scale-min,
   .quality-scale-max {
-    position: absolute;
-    top: 14px;
     font-size: 0.65rem;
     color: var(--text-muted);
-    white-space: nowrap;
-  }
-
-  .quality-scale-min {
-    left: 0;
-  }
-
-  .quality-scale-max {
-    right: 0;
   }
 
   .quality-scale-note {
     font-size: 0.7rem;
     color: var(--text-secondary);
-    padding-top: 1.1rem;
+    margin: 0;
   }
 
   /* Flag descriptions and slider corner labels */
