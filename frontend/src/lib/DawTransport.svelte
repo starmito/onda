@@ -42,9 +42,10 @@
 
   interface Props {
     onError?: (message: string) => void;
+    onOpenStorage?: () => void;
   }
 
-  let { onError }: Props = $props();
+  let { onError, onOpenStorage }: Props = $props();
 
   let native = $state(false);
   let busy = $state(false);
@@ -52,12 +53,10 @@
   let warning = $state('');
   let tracks = $state<TrackRow[]>([]);
   let stemsDir = $state('');
-  let savedStemsDir = $state('');
   let groups = $state<StemGroup[]>([]);
   let selectedGroup = $state('');
   let scanned = $state(false);
   let scanning = $state(false);
-  let savingDir = $state(false);
   let masterGain = $state(0);
   let masterLevel = $state(0);
   let clipping = $state(false);
@@ -95,8 +94,6 @@
       },
     ];
   });
-
-  const dirDirty = $derived(stemsDir !== savedStemsDir);
 
   function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
     const tauri = (window as { __TAURI__?: unknown }).__TAURI__ as
@@ -179,43 +176,19 @@
     }
   }
 
-  async function loadStemsDir() {
+  async function loadStorage() {
     if (!native) return;
     try {
-      const dir = await invoke<string>('load_stems_dir');
-      stemsDir = dir ?? '';
-      savedStemsDir = stemsDir;
+      const storage = await invoke<{ stems_dir?: string }>('load_local_storage');
+      stemsDir = storage?.stems_dir ?? '';
       await scanGroups();
     } catch (err) {
       fail(err);
     }
   }
 
-  async function chooseStemsDir() {
-    error = '';
-    try {
-      const picked = await invoke<string | null>('open_stems_dir_dialog');
-      if (!picked) return;
-      stemsDir = picked;
-      await scanGroups();
-    } catch (err) {
-      fail(err);
-    }
-  }
-
-  async function saveStemsDir() {
-    if (!native) return;
-    error = '';
-    savingDir = true;
-    try {
-      await invoke('save_stems_dir', { stemsDir });
-      savedStemsDir = stemsDir;
-      await scanGroups();
-    } catch (err) {
-      fail(err);
-    } finally {
-      savingDir = false;
-    }
+  function openStorage() {
+    onOpenStorage?.();
   }
 
   async function openAudio() {
@@ -378,7 +351,7 @@
   onMount(() => {
     native = typeof window !== 'undefined' && Boolean(window.__TAURI__);
     if (native) {
-      void loadStemsDir();
+      void loadStorage();
       void refresh();
       pollTimer = setInterval(() => {
         void refresh();
@@ -430,19 +403,10 @@
       <button
         class="btn secondary"
         type="button"
-        onclick={() => void chooseStemsDir()}
-        disabled={!native || busy || scanning}
+        onclick={openStorage}
+        disabled={!native}
       >
-        Elegir carpeta
-      </button>
-      <button
-        class="btn secondary"
-        type="button"
-        onclick={() => void saveStemsDir()}
-        disabled={!native || savingDir || !dirDirty}
-        title={dirDirty ? 'Guardar la carpeta seleccionada' : 'La carpeta ya está guardada'}
-      >
-        {savingDir ? 'Guardando…' : 'Guardar carpeta'}
+        Cambiar en Ajustes → Almacenamiento
       </button>
       <button
         class="btn secondary"
@@ -486,8 +450,11 @@
 
   {#if scanned && groups.length === 0 && !error}
     <p class="notice" role="status">
-      No se encontraron grupos de audio en la carpeta seleccionada. Elige otra
-      carpeta o revisa que contenga stems (.wav, .flac, .mp3…).
+      No se encontraron grupos de audio en la carpeta configurada. Revisa que
+      contenga stems (.wav, .flac, .mp3…) o
+      <button class="link-button" type="button" onclick={openStorage}>
+        cámbiala en Ajustes → Almacenamiento
+      </button>.
     </p>
   {/if}
 
@@ -710,6 +677,20 @@
     background: var(--bg-surface);
     color: var(--text-secondary);
     font-size: 0.85rem;
+  }
+
+  .link-button {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent-light, var(--accent));
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+
+  .link-button:hover {
+    color: var(--accent);
   }
 
   .error-banner {

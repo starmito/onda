@@ -14,8 +14,27 @@ export interface RuntimeSettings {
   server_url: string;
   server_token: string;
   mode: string;
-  /** Carpeta local de stems del DAW (no afecta a la inferencia). */
-  stems_dir?: string;
+}
+
+/** Carpetas locales de la app. Todo es local: el servidor solo infiere. */
+export interface LocalStorage {
+  root_dir: string;
+  input_dir: string;
+  stems_dir: string;
+  projects_dir: string;
+  exports_dir: string;
+  cache_dir: string;
+  models_dir: string;
+  logs_dir: string;
+}
+
+/** Uso local de una carpeta (ficheros y bytes). */
+export interface FolderUsage {
+  key: string;
+  label: string;
+  path: string;
+  files: number;
+  bytes: number;
 }
 
 interface TauriInvoke {
@@ -106,6 +125,29 @@ export async function saveRuntimeSettings(settings: RuntimeSettings): Promise<vo
   }
   await tauriInvoke<void>('save_settings', { settings });
   runtimeBase = normalizeBase(settings.server_url);
+}
+
+/** Lee las carpetas locales configuradas. Devuelve `null` fuera de Tauri. */
+export async function loadLocalStorage(): Promise<LocalStorage | null> {
+  if (!isTauri()) return null;
+  return tauriInvoke<LocalStorage>('load_local_storage');
+}
+
+/** Guarda las carpetas locales sin tocar la configuración de inferencia. */
+export async function saveLocalStorage(storage: LocalStorage): Promise<void> {
+  await tauriInvoke<void>('save_local_storage', { storage });
+}
+
+/** Abre el diálogo nativo de carpetas. Devuelve `null` si se cancela. */
+export async function pickFolder(initial: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  return tauriInvoke<string | null>('pick_folder', { initial });
+}
+
+/** Uso local de las carpetas. Devuelve `null` fuera de Tauri o si falla. */
+export async function loadLocalStorageUsage(): Promise<FolderUsage[] | null> {
+  if (!isTauri()) return null;
+  return tauriInvoke<FolderUsage[]>('local_storage_usage');
 }
 
 /**

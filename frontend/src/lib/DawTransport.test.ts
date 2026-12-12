@@ -44,12 +44,17 @@ function stubTauri() {
 
   invokeMock = vi.fn((cmd: string, args?: Record<string, unknown>) => {
     switch (cmd) {
-      case 'load_stems_dir':
-        return Promise.resolve('/home/onda/Onda/stems');
-      case 'open_stems_dir_dialog':
-        return Promise.resolve('/nuevo/stems');
-      case 'save_stems_dir':
-        return Promise.resolve(undefined);
+      case 'load_local_storage':
+        return Promise.resolve({
+          root_dir: '/home/onda/Onda',
+          input_dir: '/home/onda/Onda/input',
+          stems_dir: '/home/onda/Onda/stems',
+          projects_dir: '/home/onda/Onda/projects',
+          exports_dir: '/home/onda/Onda/exports',
+          cache_dir: '/home/onda/Onda/cache',
+          models_dir: '/home/onda/Onda/models',
+          logs_dir: '/home/onda/Onda/logs',
+        });
       case 'open_audio_dialog':
         return Promise.resolve('/music/song.wav');
       case 'load_track':
@@ -96,8 +101,11 @@ function stubTauri() {
   };
 }
 
-function render() {
-  return mount(DawTransport, { target, props: { onError: vi.fn() } });
+function render(onOpenStorage = vi.fn()) {
+  return mount(DawTransport, {
+    target,
+    props: { onError: vi.fn(), onOpenStorage },
+  });
 }
 
 function button(label: string): HTMLButtonElement {
@@ -206,11 +214,14 @@ describe('DawTransport', () => {
   it('muestra el banner de error cuando el backend rechaza', async () => {
     stubTauri();
     invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === 'load_local_storage') {
+        return Promise.resolve({ stems_dir: '/home/onda/Onda/stems' });
+      }
+      if (cmd === 'list_local_stem_groups') {
+        return Promise.resolve([]);
+      }
       if (cmd === 'transport_state') {
         return Promise.resolve({ state: 'stopped', position_secs: 0, duration_secs: 0 });
-      }
-      if (cmd === 'load_settings') {
-        return Promise.resolve({ server_url: '', server_token: '', mode: 'server' });
       }
       return Promise.reject(new Error('fallo de audio'));
     });
@@ -233,6 +244,60 @@ describe('DawTransport', () => {
     await flush();
 
     expect(target.querySelector('.notice')?.textContent).toContain('solo disponible en la app nativa');
+
+    unmount(app);
+  });
+
+  it('lee stems_dir de load_local_storage y escanea esa carpeta', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+
+    expect(calls('load_local_storage').length).toBe(1);
+    expect(target.querySelector('.folder-path')?.textContent).toContain('/home/onda/Onda/stems');
+    expect(calls('list_local_stem_groups').length).toBe(1);
+    expect(calls('list_local_stem_groups')[0][1]).toEqual({
+      stemsDir: '/home/onda/Onda/stems',
+    });
+
+    unmount(app);
+  });
+
+  it('el enlace de la carpeta navega a Ajustes → Almacenamiento', async () => {
+    stubTauri();
+    const onOpenStorage = vi.fn();
+    const app = render(onOpenStorage);
+    await flush();
+
+    button('Cambiar en Ajustes → Almacenamiento').click();
+    await flush();
+
+    expect(onOpenStorage).toHaveBeenCalledTimes(1);
+
+    unmount(app);
+  });
+
+  it('no tiene selector propio de carpeta ni guarda stems_dir', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+
+    expect(calls('open_stems_dir_dialog').length).toBe(0);
+    expect(calls('save_stems_dir').length).toBe(0);
+    expect(target.querySelectorAll('input[type="text"]').length).toBe(0);
+
+    unmount(app);
+  });
+
+  it('Escanear refresca la lista de grupos', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+
+    const scansBefore = calls('list_local_stem_groups').length;
+    button('Escanear').click();
+    await flush();
+    expect(calls('list_local_stem_groups').length).toBe(scansBefore + 1);
 
     unmount(app);
   });
@@ -276,37 +341,6 @@ describe('DawTransport', () => {
     const rows = target.querySelectorAll('.mixer-track');
     expect(rows.length).toBe(3);
     expect(rows[0].querySelector('.mixer-name')?.textContent).toBe('bass');
-
-    unmount(app);
-  });
-
-  it('Elegir carpeta, Guardar carpeta y Escanear usan los comandos locales', async () => {
-    stubTauri();
-    const app = render();
-    await flush();
-
-    expect(target.querySelector('.folder-path')?.textContent).toContain('/home/onda/Onda/stems');
-    expect(calls('list_local_stem_groups').length).toBe(1);
-
-    button('Elegir carpeta').click();
-    await flush();
-
-    expect(calls('open_stems_dir_dialog').length).toBe(1);
-    expect(target.querySelector('.folder-path')?.textContent).toContain('/nuevo/stems');
-    const scans = calls('list_local_stem_groups');
-    expect(scans[scans.length - 1][1]).toEqual({
-      stemsDir: '/nuevo/stems',
-    });
-
-    button('Guardar carpeta').click();
-    await flush();
-
-    expect(calls('save_stems_dir')[0][1]).toEqual({ stemsDir: '/nuevo/stems' });
-
-    const scansBefore = calls('list_local_stem_groups').length;
-    button('Escanear').click();
-    await flush();
-    expect(calls('list_local_stem_groups').length).toBe(scansBefore + 1);
 
     unmount(app);
   });

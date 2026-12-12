@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import AppSettings from './AppSettings.svelte';
+  import { IconInfo } from './icons';
   import { getHealth, loadUISettings, saveUISettings } from './api';
+  import { isTauri, loadRuntimeSettings } from './runtimeConfig';
   import {
     DEFAULT_RAM_MARGIN_PCT,
     DEFAULT_VRAM_MARGIN_PCT,
@@ -14,10 +16,26 @@
   let ramMargin = $state(DEFAULT_RAM_MARGIN_PCT);
   let gpuFreeMb = $state<number | null>(null);
   let gpuTotalMb = $state<number | null>(null);
+  let localMode = $state(false);
   let loaded = $state(false);
   let saved = $state(false);
 
   onMount(async () => {
+    // Los márgenes y el health son del servidor de inferencia. En modo local
+    // no se llama al servidor.
+    if (isTauri()) {
+      try {
+        const settings = await loadRuntimeSettings();
+        localMode = settings?.mode === 'local';
+      } catch {
+        localMode = false;
+      }
+    }
+    if (localMode) {
+      loaded = true;
+      return;
+    }
+
     try {
       const settings = await loadUISettings();
       if (settings) {
@@ -45,6 +63,7 @@
   });
 
   async function persist() {
+    if (localMode) return;
     saved = false;
     await saveUISettings(marginPayload(vramMargin, ramMargin));
     saved = true;
@@ -66,6 +85,15 @@
 
   <hr class="settings-separator" />
 
+  {#if localMode}
+    <div class="server-only-notice" role="status">
+      <span class="notice-icon">{@html IconInfo}</span>
+      <span>
+        Estos ajustes solo aplican cuando la inferencia se ejecuta en un servidor.
+        En modo local no se usan.
+      </span>
+    </div>
+  {:else}
   <div class="setting-group">
     <h3 class="group-title">Margen de seguridad de VRAM</h3>
     <p class="group-desc">
@@ -123,6 +151,7 @@
   {#if loaded}
     <p class="save-state" class:saved>{saved ? 'Guardado' : 'Los cambios se guardan al soltar el control'}</p>
   {/if}
+  {/if}
 </div>
 
 <style>
@@ -131,6 +160,30 @@
     margin: 0;
     border: none;
     border-top: 1px solid var(--border-light);
+  }
+
+  .server-only-notice {
+    display: flex;
+    gap: 0.6rem;
+    align-items: flex-start;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--border-light);
+    border-radius: 8px;
+    background: var(--accent-subtle);
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    line-height: 1.4;
+  }
+
+  .notice-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--accent-light);
+  }
+
+  .notice-icon :global(svg) {
+    width: 1.1rem;
+    height: 1.1rem;
   }
 
   .slider-row {

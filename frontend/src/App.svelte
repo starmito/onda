@@ -1123,7 +1123,13 @@
         {:else if activeTab === 'pitch'}
           <PitchPage results={results} onResultsChange={handleRefreshResults} />
         {:else if activeTab === 'daw'}
-          <DawTransport onError={(msg) => showToast(msg, 'error')} />
+          <DawTransport
+            onError={(msg) => showToast(msg, 'error')}
+            onOpenStorage={() => {
+              activeTab = 'settings';
+              settingsSubTab = 'storage';
+            }}
+          />
         {:else if activeTab === 'midi'}
           <MIDIPage />
         {:else if activeTab === 'spectrogram'}

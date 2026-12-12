@@ -20,16 +20,6 @@ pub async fn open_audio_dialog(app: tauri::AppHandle) -> Option<String> {
         .map(|path| path.to_string_lossy().into_owned())
 }
 
-/// Abre el diálogo nativo para elegir la carpeta local de stems.
-#[tauri::command]
-pub async fn open_stems_dir_dialog(app: tauri::AppHandle) -> Option<String> {
-    let folder = app.dialog().file().blocking_pick_folder();
-
-    folder
-        .and_then(|path| path.into_path().ok())
-        .map(|path| path.to_string_lossy().into_owned())
-}
-
 /// Carga y prepara un fichero de audio (sustituye al mezclador actual).
 #[tauri::command]
 pub fn load_track(engine: State<'_, AudioEngine>, path: String) -> Result<TrackInfo, String> {

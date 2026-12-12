@@ -1,127 +1,182 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, unmount } from 'svelte';
 import StoragePanel from './StoragePanel.svelte';
 
+let target: HTMLDivElement;
+let invokeMock: ReturnType<typeof vi.fn>;
+
+const STORAGE = {
+  root_dir: '/home/onda/Onda',
+  input_dir: '/home/onda/Onda/input',
+  stems_dir: '/home/onda/Onda/stems',
+  projects_dir: '/home/onda/Onda/projects',
+  exports_dir: '/home/onda/Onda/exports',
+  cache_dir: '/home/onda/Onda/cache',
+  models_dir: '/home/onda/Onda/models',
+  logs_dir: '/home/onda/Onda/logs',
+};
+
+const USAGE = [
+  { key: 'input_dir', label: 'Entradas', path: STORAGE.input_dir, files: 1, bytes: 100 },
+  { key: 'stems_dir', label: 'Resultados / stems', path: STORAGE.stems_dir, files: 3, bytes: 2048 },
+];
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+function stubTauri() {
+  invokeMock = vi.fn((cmd: string) => {
+    switch (cmd) {
+      case 'load_local_storage':
+        return Promise.resolve({ ...STORAGE });
+      case 'local_storage_usage':
+        return Promise.resolve(USAGE);
+      case 'save_local_storage':
+        return Promise.resolve(undefined);
+      case 'pick_folder':
+        return Promise.resolve('/nuevo/stems');
+      default:
+        return Promise.resolve(undefined);
+    }
+  });
+  (window as unknown as { __TAURI__?: unknown }).__TAURI__ = {
+    core: { invoke: invokeMock },
+  };
+}
+
+function calls(cmd: string): unknown[][] {
+  return invokeMock.mock.calls.filter((call) => call[0] === cmd);
+}
+
+function rows(): HTMLElement[] {
+  return Array.from(target.querySelectorAll('.storage-row')) as HTMLElement[];
+}
+
+function rowByLabel(label: string): HTMLElement {
+  const found = rows().find((row) => row.querySelector('.row-label')?.textContent?.trim() === label);
+  if (!found) throw new Error(`No existe la fila ${label}`);
+  return found;
+}
+
+function render() {
+  return mount(StoragePanel, { target });
+}
+
+beforeEach(() => {
+  document.body.innerHTML = '';
+  target = document.createElement('div');
+  document.body.appendChild(target);
+  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('fetch no permitido'))));
+});
+
+afterEach(() => {
+  delete (window as unknown as { __TAURI__?: unknown }).__TAURI__;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 describe('StoragePanel', () => {
-  let target: HTMLDivElement;
-
-  beforeEach(() => {
-    document.body.innerHTML = '';
-    target = document.createElement('div');
-    document.body.appendChild(target);
-
-    let callCount = 0;
-    globalThis.fetch = vi.fn((url: RequestInfo | URL) => {
-      const path = typeof url === 'string' ? url : url.toString();
-      if (path.includes('/api/storage/usage')) {
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              folders: {
-                input: { files: 1, bytes: 100 },
-                input_rubberband: { files: 0, bytes: 0 },
-                'daw-data': { files: 0, bytes: 0 },
-                output: { files: 0, bytes: 0 },
-                models: { files: 0, bytes: 0 },
-                cache: { files: 0, bytes: 0 },
-                exports: { files: 2, bytes: 1234 },
-                logs: { files: 0, bytes: 0 },
-              },
-              free_bytes: 9999,
-              models: { entries: 0, bytes: 0 },
-              cache: { files: 0, bytes: 0 },
-            }),
-        } as Response);
-      }
-      if (path.includes('/api/storage/config')) {
-        callCount++;
-        return Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              current_root: '/data/root',
-              source: 'default',
-              exists: true,
-              writable: true,
-              folders: {},
-              mode: 'container',
-              candidates: [],
-              note: '',
-              export_dir: '',
-              export_source: 'default',
-              export_exists: true,
-              export_writable: true,
-              config_dir: '',
-              config_source: 'default',
-              config_exists: true,
-              config_writable: true,
-            }),
-        } as Response);
-      }
-      if (path.includes('/api/storage/exports/clean')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ action: 'exports', files: 2, bytes: 1234 }),
-        } as Response);
-      }
-      return Promise.resolve({ ok: false, status: 404 } as Response);
-    });
-
-    vi.stubGlobal('confirm', vi.fn(() => true));
-  });
-
-  function render() {
-    const app = mount(StoragePanel, { target, props: {} });
-    return app;
-  }
-
-  it('renders the exports row with file count and size', async () => {
+  it('muestra las 8 carpetas locales con su ruta', async () => {
+    stubTauri();
     const app = render();
-    await new Promise((r) => setTimeout(r, 50));
+    await flush();
 
-    const rows = target.querySelectorAll('.storage-table tbody tr');
-    let exportsRow: HTMLTableRowElement | null = null;
-    rows.forEach((row) => {
-      if (row.textContent?.includes('Exportaciones')) {
-        exportsRow = row as HTMLTableRowElement;
-      }
-    });
+    const labels = rows().map((row) => row.querySelector('.row-label')?.textContent?.trim());
+    expect(labels).toEqual([
+      'Carpeta raíz',
+      'Entradas',
+      'Resultados / stems',
+      'Proyectos',
+      'Exportaciones',
+      'Caché',
+      'Modelos',
+      'Registros',
+    ]);
 
-    expect(exportsRow).not.toBeNull();
-    expect(exportsRow!.textContent).toContain('2');
-    expect(exportsRow!.textContent).toContain('1.21 KB');
+    expect(rowByLabel('Resultados / stems').querySelector('input')?.value).toBe(STORAGE.stems_dir);
+    expect(calls('load_local_storage').length).toBe(1);
 
     unmount(app);
   });
 
-  it('shows a clean button next to the exports row', async () => {
+  it('no llama a fetch ni a getApiBase', async () => {
+    stubTauri();
     const app = render();
-    await new Promise((r) => setTimeout(r, 50));
+    await flush();
 
-    const buttons = Array.from(target.querySelectorAll('.btn-inline-clean'));
-    expect(buttons.length).toBe(1);
-    expect(buttons[0].textContent).toContain('Vaciar');
+    expect(globalThis.fetch).not.toHaveBeenCalled();
 
     unmount(app);
   });
 
-  it('calls the exports clean endpoint when the clean button is clicked', async () => {
+  it('Guardar persiste con save_local_storage', async () => {
+    stubTauri();
     const app = render();
-    await new Promise((r) => setTimeout(r, 50));
+    await flush();
 
-    const button = target.querySelector('.btn-inline-clean') as HTMLButtonElement;
-    expect(button).not.toBeNull();
+    const saveButton = Array.from(target.querySelectorAll('button')).find(
+      (el) => el.textContent?.trim() === 'Guardar',
+    ) as HTMLButtonElement;
+    saveButton.click();
+    await flush();
 
-    button.click();
-    await new Promise((r) => setTimeout(r, 50));
+    expect(calls('save_local_storage').length).toBe(1);
+    expect(calls('save_local_storage')[0][1]).toEqual({ storage: STORAGE });
 
-    const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls;
-    const cleanCall = calls.find((call: any[]) =>
-      typeof call[0] === 'string' && call[0].includes('/api/storage/exports/clean')
-    );
-    expect(cleanCall).toBeTruthy();
-    expect(cleanCall![1]).toMatchObject({ method: 'POST' });
+    unmount(app);
+  });
+
+  it('«Elegir carpeta» usa el diálogo nativo y actualiza la ruta', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+
+    const stemsRow = rowByLabel('Resultados / stems');
+    const pick = Array.from(stemsRow.querySelectorAll('button')).find((el) =>
+      el.textContent?.includes('Elegir carpeta'),
+    ) as HTMLButtonElement;
+    pick.click();
+    await flush();
+
+    expect(calls('pick_folder').length).toBe(1);
+    expect(calls('pick_folder')[0][1]).toEqual({ initial: STORAGE.stems_dir });
+    expect((stemsRow.querySelector('input') as HTMLInputElement).value).toBe('/nuevo/stems');
+
+    unmount(app);
+  });
+
+  it('al cambiar la raíz actualiza las subcarpetas por defecto sin tocar las personalizadas', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+
+    // Personalizamos las entradas antes de cambiar la raíz.
+    const inputRow = rowByLabel('Entradas');
+    const input = inputRow.querySelector('input') as HTMLInputElement;
+    input.value = '/música/mis-entradas';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+
+    const rootInput = rowByLabel('Carpeta raíz').querySelector('input') as HTMLInputElement;
+    rootInput.value = '/nuevo/root';
+    rootInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+
+    expect((rowByLabel('Carpeta raíz').querySelector('input') as HTMLInputElement).value).toBe('/nuevo/root');
+    expect((rowByLabel('Entradas').querySelector('input') as HTMLInputElement).value).toBe('/música/mis-entradas');
+    expect((rowByLabel('Resultados / stems').querySelector('input') as HTMLInputElement).value).toBe('/nuevo/root/stems');
+    expect((rowByLabel('Modelos').querySelector('input') as HTMLInputElement).value).toBe('/nuevo/root/models');
+
+    unmount(app);
+  });
+
+  it('muestra el uso local por carpeta cuando está disponible', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+
+    const stemsUsage = rowByLabel('Resultados / stems').querySelector('.row-usage')?.textContent ?? '';
+    expect(stemsUsage).toContain('3 archivo(s)');
+    expect(stemsUsage).toContain('2.00 KB');
 
     unmount(app);
   });

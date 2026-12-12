@@ -18,8 +18,6 @@
   let serverUrl = $state(LOCAL_URL);
   let serverToken = $state('');
   let mode = $state<Mode>('local');
-  // Se conserva para no borrar la carpeta de stems del DAW al guardar aquí.
-  let stemsDir = $state<string | undefined>(undefined);
   let native = $state(false);
   let loading = $state(true);
   let saving = $state(false);
@@ -45,7 +43,6 @@
     try {
       const settings = await loadRuntimeSettings();
       if (settings) {
-        stemsDir = settings.stems_dir;
         mode = normalizeMode(settings.mode);
         if (mode === 'local') {
           applyLocalDefaults();
@@ -66,15 +63,13 @@
   });
 
   function buildPayload(): RuntimeSettings {
-    const base: RuntimeSettings =
-      mode === 'local'
-        ? { server_url: LOCAL_URL, server_token: '', mode: 'local' }
-        : {
-            server_url: serverUrl.trim() || LOCAL_URL,
-            server_token: serverToken,
-            mode: 'server',
-          };
-    return stemsDir ? { ...base, stems_dir: stemsDir } : base;
+    return mode === 'local'
+      ? { server_url: LOCAL_URL, server_token: '', mode: 'local' }
+      : {
+          server_url: serverUrl.trim() || LOCAL_URL,
+          server_token: serverToken,
+          mode: 'server',
+        };
   }
 
   async function persist() {
