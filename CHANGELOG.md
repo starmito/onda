@@ -19,6 +19,7 @@
 
 ### Corregido
 
+- audio: Evita que stop sea pisado y seek unico al soltar <!-- c:a9307cb -->
 - ui: Unificar el estilo de todos los desplegables <!-- c:f3cfe6e -->
 - dev: Aislar la app del backend de produccion <!-- c:d5acaab -->
 - settings: Guardado explicito y aviso temporal <!-- c:b3d53c4 -->
