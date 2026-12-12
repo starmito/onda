@@ -67,15 +67,16 @@ y empaqueta `frontend/dist`.
 
 ### Nota sobre el puerto de desarrollo
 
-`tauri.conf.json` define `build.devUrl` como `http://localhost:5173`, tal y como
-pide el encargo. El `vite.config.ts` actual del frontal escucha en el puerto
-**1420** (configuración previa de Tauri). Para que `npm run tauri dev` conecte la
-ventana con Vite, alinea ambos valores:
+`frontend/vite.config.ts` escucha en el puerto **1420** (`strictPort: true`) y
+`tauri.conf.json` define `build.devUrl` como `http://localhost:1420`, de modo que
+`npm run tauri dev` conecta la ventana con Vite. Si cambias el puerto en Vite,
+actualiza también `build.devUrl` para que coincidan.
 
-- opción A: en `frontend/vite.config.ts`, `server.port = 5173`, o
-- opción B: en `tauri.conf.json`, `build.devUrl = "http://localhost:1420"`.
+### Nota sobre los tests
 
-No se ha tocado `vite.config.ts` para no alterar el frontal web.
+Los tests de la librería se ejecutan con `cargo test --lib`. `cargo test` sin
+flags solo ejecuta el binario, porque el `crate-type` de `Cargo.toml` separa la
+librería del ejecutable.
 
 ## Comandos Tauri expuestos al frontal
 
