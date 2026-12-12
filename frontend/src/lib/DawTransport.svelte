@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Select from './Select.svelte';
-  import { getApiBase, loadRuntimeSettings } from './runtimeConfig';
 
   type TrackInfo = {
     name: string;
@@ -25,9 +24,9 @@
     duration_secs: number;
   };
 
-  type StemGroups = {
-    output: Record<string, string[]>;
-    pitch: Record<string, string[]>;
+  type StemGroup = {
+    name: string;
+    files: string[];
   };
 
   type ImportResult = {
@@ -52,10 +51,13 @@
   let error = $state('');
   let warning = $state('');
   let tracks = $state<TrackRow[]>([]);
-  let groups = $state<StemGroups>({ output: {}, pitch: {} });
+  let stemsDir = $state('');
+  let savedStemsDir = $state('');
+  let groups = $state<StemGroup[]>([]);
   let selectedGroup = $state('');
-  let baseUrl = $state('');
-  let token = $state('');
+  let scanned = $state(false);
+  let scanning = $state(false);
+  let savingDir = $state(false);
   let masterGain = $state(0);
   let masterLevel = $state(0);
   let clipping = $state(false);
@@ -85,25 +87,16 @@
   );
 
   const groupSections = $derived.by(() => {
-    const sections: { label: string; options: { value: string; label: string }[] }[] = [];
-    const outputKeys = Object.keys(groups.output).filter(
-      (key) => !/ \(pitch [^)]*\)$/.test(key),
-    );
-    if (outputKeys.length > 0) {
-      sections.push({
-        label: 'Grupos',
-        options: outputKeys.map((key) => ({ value: key, label: key })),
-      });
-    }
-    const pitchKeys = Object.keys(groups.pitch);
-    if (pitchKeys.length > 0) {
-      sections.push({
-        label: 'Subgrupos de tono',
-        options: pitchKeys.map((key) => ({ value: key, label: key })),
-      });
-    }
-    return sections;
+    if (groups.length === 0) return [];
+    return [
+      {
+        label: 'Grupos locales',
+        options: groups.map((group) => ({ value: group.name, label: group.name })),
+      },
+    ];
   });
+
+  const dirDirty = $derived(stemsDir !== savedStemsDir);
 
   function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
     const tauri = (window as { __TAURI__?: unknown }).__TAURI__ as
@@ -165,24 +158,64 @@
     }
   }
 
-  async function loadGroups() {
+  async function scanGroups() {
+    if (!native || !stemsDir) return;
+    scanning = true;
+    try {
+      const result = await invoke<StemGroup[]>('list_local_stem_groups', {
+        stemsDir,
+      });
+      groups = result ?? [];
+      scanned = true;
+      if (!groups.some((group) => group.name === selectedGroup)) {
+        selectedGroup = '';
+      }
+    } catch (err) {
+      groups = [];
+      scanned = true;
+      fail(err);
+    } finally {
+      scanning = false;
+    }
+  }
+
+  async function loadStemsDir() {
     if (!native) return;
     try {
-      const settings = await loadRuntimeSettings().catch(() => null);
-      token = settings?.server_token ?? '';
-      baseUrl = getApiBase();
-      const result = await invoke<StemGroups>('list_stem_groups', { baseUrl, token });
-      groups = {
-        output: result?.output ?? {},
-        pitch: result?.pitch ?? {},
-      };
+      const dir = await invoke<string>('load_stems_dir');
+      stemsDir = dir ?? '';
+      savedStemsDir = stemsDir;
+      await scanGroups();
     } catch (err) {
       fail(err);
     }
   }
 
-  function filesForGroup(group: string): string[] {
-    return groups.output[group] ?? groups.pitch[group] ?? [];
+  async function chooseStemsDir() {
+    error = '';
+    try {
+      const picked = await invoke<string | null>('open_stems_dir_dialog');
+      if (!picked) return;
+      stemsDir = picked;
+      await scanGroups();
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function saveStemsDir() {
+    if (!native) return;
+    error = '';
+    savingDir = true;
+    try {
+      await invoke('save_stems_dir', { stemsDir });
+      savedStemsDir = stemsDir;
+      await scanGroups();
+    } catch (err) {
+      fail(err);
+    } finally {
+      savingDir = false;
+    }
   }
 
   async function openAudio() {
@@ -208,15 +241,9 @@
     warning = '';
     busy = true;
     try {
-      const files = filesForGroup(selectedGroup);
-      if (files.length === 0) {
-        throw new Error('El grupo seleccionado no tiene ficheros');
-      }
-      const result = await invoke<ImportResult>('import_stem_group', {
-        baseUrl: baseUrl || getApiBase(),
-        token,
+      const result = await invoke<ImportResult>('import_local_stem_group', {
+        stemsDir,
         group: selectedGroup,
-        files,
       });
       const infos = result?.tracks ?? [];
       tracks = infos.map((info, index) => toRow(info, index));
@@ -351,7 +378,7 @@
   onMount(() => {
     native = typeof window !== 'undefined' && Boolean(window.__TAURI__);
     if (native) {
-      void loadGroups();
+      void loadStemsDir();
       void refresh();
       pollTimer = setInterval(() => {
         void refresh();
@@ -397,33 +424,72 @@
   {/if}
 
   <section class="import-bar">
-    <Select
-      bind:value={selectedGroup}
-      groups={groupSections}
-      placeholder="Elige un grupo de stems"
-      ariaLabel="Grupo de stems"
-      disabled={!native || groupSections.length === 0}
-      class="group-select"
-    />
-    <button
-      class="btn"
-      type="button"
-      onclick={() => void importGroup()}
-      disabled={!native || busy || !selectedGroup}
-    >
-      Importar grupo
-    </button>
-    {#if tracks.length > 0}
+    <div class="folder-row">
+      <span class="folder-label">Carpeta de stems</span>
+      <span class="folder-path" title={stemsDir}>{stemsDir || 'Sin carpeta configurada'}</span>
       <button
-        class="btn secondary clear"
+        class="btn secondary"
         type="button"
-        onclick={() => void clearMixer()}
-        disabled={!native || busy}
+        onclick={() => void chooseStemsDir()}
+        disabled={!native || busy || scanning}
       >
-        Vaciar mezclador
+        Elegir carpeta
       </button>
-    {/if}
+      <button
+        class="btn secondary"
+        type="button"
+        onclick={() => void saveStemsDir()}
+        disabled={!native || savingDir || !dirDirty}
+        title={dirDirty ? 'Guardar la carpeta seleccionada' : 'La carpeta ya está guardada'}
+      >
+        {savingDir ? 'Guardando…' : 'Guardar carpeta'}
+      </button>
+      <button
+        class="btn secondary"
+        type="button"
+        onclick={() => void scanGroups()}
+        disabled={!native || scanning || !stemsDir}
+      >
+        {scanning ? 'Escaneando…' : 'Escanear'}
+      </button>
+    </div>
+
+    <div class="group-row">
+      <Select
+        bind:value={selectedGroup}
+        groups={groupSections}
+        placeholder="Elige un grupo de stems"
+        ariaLabel="Grupo de stems"
+        disabled={!native || groupSections.length === 0}
+        class="group-select"
+      />
+      <button
+        class="btn"
+        type="button"
+        onclick={() => void importGroup()}
+        disabled={!native || busy || !selectedGroup}
+      >
+        Importar grupo
+      </button>
+      {#if tracks.length > 0}
+        <button
+          class="btn secondary clear"
+          type="button"
+          onclick={() => void clearMixer()}
+          disabled={!native || busy}
+        >
+          Vaciar mezclador
+        </button>
+      {/if}
+    </div>
   </section>
+
+  {#if scanned && groups.length === 0 && !error}
+    <p class="notice" role="status">
+      No se encontraron grupos de audio en la carpeta seleccionada. Elige otra
+      carpeta o revisa que contenga stems (.wav, .flac, .mp3…).
+    </p>
+  {/if}
 
   {#if tracks.length > 0}
     <section class="mixer" aria-label="Mesa de mezclas">
@@ -671,9 +737,38 @@
 
   .import-bar {
     display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .folder-row,
+  .group-row {
+    display: flex;
     align-items: center;
     gap: 0.6rem;
     flex-wrap: wrap;
+  }
+
+  .folder-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-secondary);
+  }
+
+  .folder-path {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.78rem;
+    color: var(--text-primary);
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.3rem 0.55rem;
+    max-width: 40rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .import-bar :global(.group-select) {

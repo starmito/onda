@@ -12,9 +12,9 @@ type TrackInfo = {
   channels: number;
 };
 
-type StemGroups = { output: Record<string, string[]>; pitch: Record<string, string[]> };
+type StemGroup = { name: string; files: string[] };
 
-let groupsResponse: StemGroups;
+let groupsResponse: StemGroup[];
 let importTracks: TrackInfo[];
 let levelsResponse: { tracks: number[]; master: number; clipping: boolean };
 
@@ -36,17 +36,20 @@ function stubTauri() {
   let state = 'stopped';
   let position = 0;
 
-  groupsResponse = {
-    output: { 'OJOS NEGROS(+1)': ['bass.wav', 'drums.wav', 'piano.wav'] },
-    pitch: {},
-  };
+  groupsResponse = [
+    { name: 'OJOS NEGROS(+1)', files: ['bass.wav', 'drums.wav', 'piano.wav'] },
+  ];
   importTracks = defaultTracks();
   levelsResponse = { tracks: [0.3, 0.2, 0.1], master: 0.4, clipping: false };
 
   invokeMock = vi.fn((cmd: string, args?: Record<string, unknown>) => {
     switch (cmd) {
-      case 'load_settings':
-        return Promise.resolve({ server_url: '', server_token: '', mode: 'server' });
+      case 'load_stems_dir':
+        return Promise.resolve('/home/onda/Onda/stems');
+      case 'open_stems_dir_dialog':
+        return Promise.resolve('/nuevo/stems');
+      case 'save_stems_dir':
+        return Promise.resolve(undefined);
       case 'open_audio_dialog':
         return Promise.resolve('/music/song.wav');
       case 'load_track':
@@ -64,9 +67,9 @@ function stubTauri() {
         });
       case 'track_levels':
         return Promise.resolve(levelsResponse);
-      case 'list_stem_groups':
+      case 'list_local_stem_groups':
         return Promise.resolve(groupsResponse);
-      case 'import_stem_group':
+      case 'import_local_stem_group':
         return Promise.resolve({ tracks: importTracks, warning: null });
       case 'clear_tracks':
         return Promise.resolve(undefined);
@@ -234,12 +237,12 @@ describe('DawTransport', () => {
     unmount(app);
   });
 
-  it('lista grupos y subgrupos de tono en el desplegable', async () => {
+  it('lista los grupos locales y sus subgrupos en el desplegable', async () => {
     stubTauri();
-    groupsResponse = {
-      output: { 'Grupo A': ['vocals.wav', 'drums.wav'] },
-      pitch: { 'Grupo A (pitch +1)': ['vocals.wav'] },
-    };
+    groupsResponse = [
+      { name: 'Grupo A', files: ['vocals.wav', 'drums.wav'] },
+      { name: 'Grupo A/+1', files: ['vocals.wav'] },
+    ];
     const app = render();
     await flush();
 
@@ -248,15 +251,14 @@ describe('DawTransport', () => {
     await flush();
 
     const text = target.querySelector('.select-panel')?.textContent ?? '';
-    expect(text).toContain('Grupos');
-    expect(text).toContain('Subgrupos de tono');
+    expect(text).toContain('Grupos locales');
     expect(text).toContain('Grupo A');
-    expect(text).toContain('Grupo A (pitch +1)');
+    expect(text).toContain('Grupo A/+1');
 
     unmount(app);
   });
 
-  it('importa un grupo de stems y muestra una pista por stem', async () => {
+  it('importa un grupo local y muestra una pista por stem', async () => {
     stubTauri();
     const app = render();
     await flush();
@@ -265,15 +267,59 @@ describe('DawTransport', () => {
     button('Importar grupo').click();
     await flush();
 
-    expect(calls('import_stem_group').length).toBe(1);
-    expect(calls('import_stem_group')[0][1]).toMatchObject({
+    expect(calls('import_local_stem_group').length).toBe(1);
+    expect(calls('import_local_stem_group')[0][1]).toEqual({
+      stemsDir: '/home/onda/Onda/stems',
       group: 'OJOS NEGROS(+1)',
-      files: ['bass.wav', 'drums.wav', 'piano.wav'],
     });
 
     const rows = target.querySelectorAll('.mixer-track');
     expect(rows.length).toBe(3);
     expect(rows[0].querySelector('.mixer-name')?.textContent).toBe('bass');
+
+    unmount(app);
+  });
+
+  it('Elegir carpeta, Guardar carpeta y Escanear usan los comandos locales', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+
+    expect(target.querySelector('.folder-path')?.textContent).toContain('/home/onda/Onda/stems');
+    expect(calls('list_local_stem_groups').length).toBe(1);
+
+    button('Elegir carpeta').click();
+    await flush();
+
+    expect(calls('open_stems_dir_dialog').length).toBe(1);
+    expect(target.querySelector('.folder-path')?.textContent).toContain('/nuevo/stems');
+    const scans = calls('list_local_stem_groups');
+    expect(scans[scans.length - 1][1]).toEqual({
+      stemsDir: '/nuevo/stems',
+    });
+
+    button('Guardar carpeta').click();
+    await flush();
+
+    expect(calls('save_stems_dir')[0][1]).toEqual({ stemsDir: '/nuevo/stems' });
+
+    const scansBefore = calls('list_local_stem_groups').length;
+    button('Escanear').click();
+    await flush();
+    expect(calls('list_local_stem_groups').length).toBe(scansBefore + 1);
+
+    unmount(app);
+  });
+
+  it('avisa sin error cuando la carpeta no tiene grupos', async () => {
+    stubTauri();
+    groupsResponse = [];
+    const app = render();
+    await flush();
+
+    const notice = target.querySelector('.notice') as HTMLElement | null;
+    expect(notice?.textContent).toContain('No se encontraron grupos de audio');
+    expect(target.querySelector('.error-banner')).toBeNull();
 
     unmount(app);
   });

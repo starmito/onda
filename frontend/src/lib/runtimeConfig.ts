@@ -14,6 +14,8 @@ export interface RuntimeSettings {
   server_url: string;
   server_token: string;
   mode: string;
+  /** Carpeta local de stems del DAW (no afecta a la inferencia). */
+  stems_dir?: string;
 }
 
 interface TauriInvoke {
