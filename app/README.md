@@ -1,0 +1,89 @@
+# Onda — App nativa (Tauri 2)
+
+Esqueleto de la aplicación de escritorio de Onda. Envuelve la UI Svelte que ya
+vive en `frontend/` en una ventana nativa usando [Tauri 2](https://v2.tauri.app/)
+y añade una pantalla de **Ajustes → Aplicación** para configurar el servidor.
+
+La web (`frontend/`) sigue funcionando exactamente igual: el puente de
+configuración solo actúa cuando `window.__TAURI__` existe.
+
+## Estructura
+
+```
+app/
+├── package.json            # scripts de Tauri (CLI)
+├── README.md
+└── src-tauri/
+    ├── Cargo.toml
+    ├── build.rs
+    ├── tauri.conf.json
+    ├── capabilities/default.json
+    ├── icons/              # iconos de la app
+    └── src/
+        ├── main.rs
+        └── lib.rs          # comandos load_settings / save_settings
+```
+
+Los ajustes se guardan en `app_data_dir()/onda-settings.json`
+(`~/.local/share/org.starmito.onda/onda-settings.json` en Linux).
+
+## Requisitos
+
+### Linux (Ubuntu / Debian)
+
+```bash
+sudo apt update
+sudo apt install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+  libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+```
+
+Además necesitas Rust (recomendado vía [rustup](https://rustup.rs/)) y Node.js 18+.
+
+> Sin `libwebkit2gtk-4.1-dev` y `libgtk-3-dev` el crate `tauri` no compila:
+> `cargo check` fallará en `pkg-config`/`gdk-sys`. Es un requisito del sistema,
+> no del código.
+
+### Windows
+
+- **Rust** con el toolchain MSVC (`rustup default stable-msvc`).
+- **Visual Studio Build Tools** con el workload «Desarrollo para el escritorio con C++».
+- **WebView2 Runtime** (viene preinstalado en Windows 10/11 modernos; si no,
+  instálalo desde la web de Microsoft).
+- Node.js 18+.
+
+## Instalación y uso
+
+Desde `app/`:
+
+```bash
+npm install          # instala la CLI de Tauri (@tauri-apps/cli)
+npm run tauri dev    # desarrollo: arranca Vite + ventana nativa
+npm run tauri build  # build de producción (instaladores en src-tauri/target/release/bundle)
+```
+
+`npm run tauri dev` ejecuta `npm --prefix ../frontend run dev` y carga
+`build.devUrl`. `npm run tauri build` ejecuta `npm --prefix ../frontend run build`
+y empaqueta `frontend/dist`.
+
+### Nota sobre el puerto de desarrollo
+
+`tauri.conf.json` define `build.devUrl` como `http://localhost:5173`, tal y como
+pide el encargo. El `vite.config.ts` actual del frontal escucha en el puerto
+**1420** (configuración previa de Tauri). Para que `npm run tauri dev` conecte la
+ventana con Vite, alinea ambos valores:
+
+- opción A: en `frontend/vite.config.ts`, `server.port = 5173`, o
+- opción B: en `tauri.conf.json`, `build.devUrl = "http://localhost:1420"`.
+
+No se ha tocado `vite.config.ts` para no alterar el frontal web.
+
+## Comandos Tauri expuestos al frontal
+
+| Comando         | Firma (Rust)                                   | Descripción                         |
+| --------------- | ---------------------------------------------- | ----------------------------------- |
+| `load_settings` | `(app) -> Settings`                            | Lee los ajustes; si no existen, usa los valores por defecto. |
+| `save_settings` | `(app, settings: Settings) -> Result<(), String>` | Persiste los ajustes en disco.   |
+
+`Settings { server_url: String, server_token: String, mode: String }`,
+con valores por defecto `server_url = "http://192.168.1.87:3000"`,
+`server_token = ""`, `mode = "server"`.
