@@ -8,6 +8,8 @@
 
 ### Añadido
 
+- ui: Transporte DAW nativo con progreso y atajos <!-- c:7ab73c5 -->
+- audio: Motor nativo cpal+symphonia con transporte <!-- c:24b6248 -->
 - ui: Componente Select propio y migracion de desplegables <!-- c:9fdec7a -->
 - app: Normaliza los ajustes de inferencia y defiende el modo local <!-- c:f277784 -->
 - settings: Mueve el servidor de inferencia a Sistema con modo local/servidor <!-- c:b59b68c -->
