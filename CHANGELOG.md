@@ -18,6 +18,8 @@
 
 ### Corregido
 
+- ui: El bloqueo por VRAM ya no desmarca la fila de la cola <!-- c:328b0fc -->
+- ui: Continuar de todos modos continúa el trabajo bloqueado, no la selección <!-- c:f7e54c6 -->
 - ui: La barra lateral deja de crecer en pantallas 4K <!-- c:c0e5227 -->
 - ui: La nota del gráfico Calidad/VRAM va en su propia línea <!-- c:3ea8a25 -->
 - api: La GPU de Ayuda muestra el modelo real, no el nombre de nvidia-smi <!-- c:0bb7553 -->
