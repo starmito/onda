@@ -8,6 +8,7 @@
 
 ### Añadido
 
+- app: Cambio de tono y borrado de grupos 100% locales <!-- c:38505bc -->
 - app: Listas y altas locales de entradas y resultados <!-- c:485693b -->
 - ui: Almacenamiento local en Ajustes y DAW sin selector de carpeta <!-- c:791d123 -->
 - ui: DAW lista e importa grupos locales sin red <!-- c:c8cfaff -->
