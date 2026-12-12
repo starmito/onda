@@ -2507,6 +2507,7 @@ dependencies = [
  "audioadapter-buffers",
  "cpal",
  "hound",
+ "reqwest",
  "rubato",
  "serde",
  "serde_json",

@@ -107,6 +107,15 @@ pub fn run() {
             audio::commands::stop,
             audio::commands::seek,
             audio::commands::transport_state,
+            audio::commands::list_stem_groups,
+            audio::commands::import_stem_group,
+            audio::commands::set_track_gain,
+            audio::commands::set_track_pan,
+            audio::commands::set_track_mute,
+            audio::commands::set_track_solo,
+            audio::commands::set_master_gain,
+            audio::commands::track_levels,
+            audio::commands::clear_tracks,
         ])
         .run(tauri::generate_context!())
         .expect("error al arrancar Onda");

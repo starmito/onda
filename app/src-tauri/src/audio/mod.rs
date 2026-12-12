@@ -6,4 +6,5 @@
 pub mod commands;
 pub mod decoder;
 pub mod engine;
+pub mod stems;
 pub mod stream;

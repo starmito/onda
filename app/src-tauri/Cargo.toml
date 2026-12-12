@@ -23,6 +23,7 @@ rubato = "1.0.1"
 arc-swap = "1.9.5"
 tauri-plugin-dialog = "2"
 audioadapter-buffers = "2"
+reqwest = { version = "0.13", default-features = false }
 
 [profile.release]
 codegen-units = 1
