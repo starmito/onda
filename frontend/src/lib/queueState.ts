@@ -44,6 +44,25 @@ export function isSongDoneOnDisk(song: string, groups: ResultsGroup[]): boolean 
   return groups.some((g) => g.files.length > 0 && groupBaseName(g.song) === song);
 }
 
+/**
+ * Decides the checkbox state after a job status change.
+ *
+ * `blocked_no_gpu` is special: the VRAM overlay offers «Continuar de todos
+ * modos», so unchecking the row behind the user's back leaves that button
+ * without a selection. Any other status keeps the existing default rule.
+ */
+export function checkedAfterJobStatusChange(
+  previousStatus: string,
+  nextStatus: string,
+  checked: boolean,
+  userTouched: boolean | undefined,
+): boolean {
+  if (previousStatus === nextStatus) return checked;
+  if (userTouched) return checked;
+  if (nextStatus === 'blocked_no_gpu') return checked;
+  return getDefaultChecked(nextStatus);
+}
+
 const ACTIVE_JOB_STATUSES: QueueJob['status'][] = ['processing', 'waiting', 'blocked_no_gpu'];
 
 export interface QueueFileStatusUpdate {

@@ -18,7 +18,7 @@
   import { separateAudio, uploadAudio, getQueueStatus, getResults, getInputs, deleteInput, getHealth, getGpuInfo, getPresets, getDefaultPreset, clearQueue, cancelQueue, loadUISettings, getWhatsNew, type InputEntry, type ResultsGroup, type WhatsNewResponse } from './lib/api';
   import type { QueueJob } from './lib/api';
   import { shouldShowWhatsNew, dismissWhatsNewUntilNextVersion } from './lib/whatsnew';
-  import { deriveQueueFileStatus, resolveOutputGroupName, songNameForQueueFile, classifyQueueSelection, mergeQueueInputs, sameSongName } from './lib/queueState';
+  import { deriveQueueFileStatus, resolveOutputGroupName, songNameForQueueFile, classifyQueueSelection, mergeQueueInputs, sameSongName, checkedAfterJobStatusChange } from './lib/queueState';
   import { decideCompletion, hasActiveJob } from './lib/queueCompletion';
   import { formatEta } from './lib/time';
   import { IconOnda, IconStar, IconVoiceRemove, IconSeparate, IconInstruments, IconUser, IconSquare, IconZap, IconTriangleAlert, IconClose } from './lib/icons';
@@ -809,10 +809,7 @@
         const qfSong = songNameForQueueFile(qf);
         const job = jobs.find(j => sameSongName(j.song, qfSong));
         if (!job) return qf;
-        const statusChanged = qf.status !== job.status;
-        const checked = statusChanged && !qf.userTouched
-          ? getDefaultChecked(job.status)
-          : qf.checked;
+        const checked = checkedAfterJobStatusChange(qf.status, job.status, qf.checked, qf.userTouched);
         return {
           ...qf,
           status: job.status,

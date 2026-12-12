@@ -10,6 +10,7 @@ import {
   classifyQueueSelection,
   adoptMissingPaths,
   mergeQueueInputs,
+  checkedAfterJobStatusChange,
 } from './queueState';
 import type { ResultsGroup, QueueJob, InputEntry } from './api';
 import type { QueueFile } from './queueDefaults';
@@ -329,5 +330,30 @@ describe('mergeQueueInputs', () => {
     expect(merged).toHaveLength(1);
     expect(merged[0].id).toBe(row.id);
     expect(merged[0].path).toBe('/srv/input/song.wav');
+  });
+});
+
+describe('checkedAfterJobStatusChange', () => {
+  it('keeps a checked row checked when it becomes blocked_no_gpu', () => {
+    expect(checkedAfterJobStatusChange('waiting', 'blocked_no_gpu', true, false)).toBe(true);
+  });
+
+  it('keeps an unchecked row unchecked when it becomes blocked_no_gpu', () => {
+    expect(checkedAfterJobStatusChange('waiting', 'blocked_no_gpu', false, false)).toBe(false);
+  });
+
+  it('applies the default rule for any other status change', () => {
+    expect(checkedAfterJobStatusChange('waiting', 'done', true, false)).toBe(false);
+    expect(checkedAfterJobStatusChange('processing', 'waiting', true, false)).toBe(true);
+  });
+
+  it('keeps the current state when the status did not change', () => {
+    expect(checkedAfterJobStatusChange('blocked_no_gpu', 'blocked_no_gpu', false, false)).toBe(false);
+  });
+
+  it('always preserves a manually touched row', () => {
+    expect(checkedAfterJobStatusChange('waiting', 'blocked_no_gpu', true, true)).toBe(true);
+    expect(checkedAfterJobStatusChange('waiting', 'done', true, true)).toBe(true);
+    expect(checkedAfterJobStatusChange('waiting', 'done', false, true)).toBe(false);
   });
 });
