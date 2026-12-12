@@ -126,11 +126,13 @@
   function onScrubInput(event: Event) {
     const value = Number((event.currentTarget as HTMLInputElement).value);
     scrub = value;
-    seek(value);
   }
 
   function onScrubEnd() {
+    // `change` y `pointerup` pueden dispararse ambos al soltar: deduplicamos.
+    if (!dragging) return;
     dragging = false;
+    seek(scrub);
     void refresh();
   }
 

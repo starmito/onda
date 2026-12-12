@@ -123,18 +123,28 @@ describe('DawTransport', () => {
     unmount(app);
   });
 
-  it('hace seek al mover la barra de progreso', async () => {
+  it('previsualiza al mover la barra y hace un solo seek al soltar', async () => {
     stubTauri();
     const app = render();
     await flush();
     await openTrack();
 
     const progress = target.querySelector('input[type="range"]') as HTMLInputElement;
+    progress.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     progress.value = '3.5';
     progress.dispatchEvent(new Event('input', { bubbles: true }));
     await flush();
 
-    expect(calls('seek').length).toBeGreaterThanOrEqual(1);
+    // Mientras se arrastra solo se previsualiza: todavía no se manda seek.
+    expect(calls('seek').length).toBe(0);
+    expect(target.querySelector('.time')?.textContent).toBe('00:03.500');
+
+    progress.dispatchEvent(new Event('change', { bubbles: true }));
+    progress.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    await flush();
+
+    // `change` y `pointerup` cuentan como un único seek al soltar.
+    expect(calls('seek').length).toBe(1);
     expect(calls('seek')[0][1]).toEqual({ seconds: 3.5 });
 
     unmount(app);

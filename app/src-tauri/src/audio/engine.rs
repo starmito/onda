@@ -5,7 +5,9 @@
 //! stop, seek) modifican esos mismos atómicos.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{
+    AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering,
+};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
@@ -46,6 +48,7 @@ pub struct PlayerCore {
     seek_pending: AtomicBool,
     sample_rate: AtomicU32,
     channels: AtomicU16,
+    generation: AtomicU64,
 }
 
 impl Default for PlayerCore {
@@ -59,6 +62,7 @@ impl Default for PlayerCore {
             seek_pending: AtomicBool::new(false),
             sample_rate: AtomicU32::new(0),
             channels: AtomicU16::new(2),
+            generation: AtomicU64::new(0),
         }
     }
 }
@@ -105,6 +109,8 @@ impl PlayerCore {
     }
 
     pub fn stop(&self) {
+        // Invalida cualquier guardado de posición de un `render` en curso.
+        self.generation.fetch_add(1, Ordering::AcqRel);
         self.state.store(STATE_STOPPED, Ordering::Release);
         self.position.store(0, Ordering::Release);
         self.seek_frame.store(0, Ordering::Release);
@@ -125,12 +131,15 @@ impl PlayerCore {
         };
         let target = target.min(frames);
 
+        // Invalida cualquier guardado de posición de un `render` en curso.
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.position.store(target, Ordering::Release);
+
         if self.state.load(Ordering::Acquire) == STATE_PLAYING {
             // El callback aplica el salto al inicio del siguiente bloque.
             self.seek_frame.store(target, Ordering::Release);
             self.seek_pending.store(true, Ordering::Release);
         } else {
-            self.position.store(target, Ordering::Release);
             self.seek_frame.store(target, Ordering::Release);
             self.seek_pending.store(false, Ordering::Release);
         }
@@ -178,6 +187,7 @@ impl PlayerCore {
         }
 
         let frames = self.frames.load(Ordering::Acquire);
+        let gen = self.generation.load(Ordering::Acquire);
         let mut position = self.position.load(Ordering::Acquire);
 
         if self.seek_pending.swap(false, Ordering::AcqRel) {
@@ -226,7 +236,11 @@ impl PlayerCore {
             }
         }
 
-        self.position.store(position.min(frames), Ordering::Release);
+        // Si un comando (stop/seek) cambió la generación mientras rellenábamos,
+        // ese comando ya fijó la posición correcta: no la pisamos.
+        if self.generation.load(Ordering::Acquire) == gen {
+            self.position.store(position.min(frames), Ordering::Release);
+        }
     }
 
     #[cfg(test)]
@@ -237,6 +251,11 @@ impl PlayerCore {
     #[cfg(test)]
     fn state_value_for_test(&self) -> u8 {
         self.state.load(Ordering::Acquire)
+    }
+
+    #[cfg(test)]
+    fn generation_value_for_test(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
     }
 }
 
@@ -434,6 +453,38 @@ mod tests {
         assert_eq!(core.position(), 0);
         assert_eq!(core.transport().state, "stopped");
         assert_eq!(core.transport().position_secs, 0.0);
+    }
+
+    #[test]
+    fn render_after_stop_does_not_restore_old_position() {
+        let core = core_with_track();
+        core.play();
+        let mut output = vec![0.0f32; 50 * 2];
+        core.render(&mut output, 2);
+        assert!(core.position() > 0);
+
+        core.stop();
+        assert_eq!(core.position(), 0);
+
+        // Un render posterior (callback que empezó con la generación vieja) no
+        // debe devolver la posición perdida.
+        core.render(&mut output, 2);
+        assert_eq!(core.position(), 0);
+        assert_eq!(core.transport().position_secs, 0.0);
+    }
+
+    #[test]
+    fn generation_changes_on_stop_and_seek() {
+        let core = core_with_track();
+        let initial = core.generation_value_for_test();
+
+        core.seek(0.3);
+        let after_seek = core.generation_value_for_test();
+        assert_ne!(after_seek, initial);
+
+        core.stop();
+        let after_stop = core.generation_value_for_test();
+        assert_ne!(after_stop, after_seek);
     }
 
     #[test]
