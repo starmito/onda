@@ -678,6 +678,12 @@ export async function deletePitchUpload(name: string): Promise<void> {
 }
 
 // ---- ModelConfig ----
+export interface FlagImpact {
+  quality: number;
+  vram: number;
+  measured: boolean;
+}
+
 export interface ModelFlag {
   name: string;
   value: number | string;
@@ -691,6 +697,7 @@ export interface ModelFlag {
   description?: string;
   affects?: ('quality' | 'vram' | 'speed')[];
   better_side?: 'quality' | 'vram' | 'speed' | '';
+  impact?: FlagImpact | null;
 }
 
 export interface ModelFlagsResponse {

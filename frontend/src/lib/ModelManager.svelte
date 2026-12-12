@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { getModelConfig, setModelConfig, getLocalModels, getGpuInfo, getVRAMCalculator, buildVRAMCalculatorParams, startVRAMTest, getVRAMTestStatus, modelIdentifier, type ModelFlag, type ModelFlagsResponse, type LocalModel, type GpuInfo, type VRAMCalculatorResponse, type VRAMTestStatus } from './api';
   import { IconSettings, IconClose, IconArrowDown, IconArrowUp, IconBrain, IconCheck, IconTriangleAlert } from './icons';
+  import ImpactBadge from './ImpactBadge.svelte';
 
   interface Props {
     onclose?: () => void;
@@ -575,6 +576,12 @@
               {#if flag.description}
                 <p class="param-desc flag-description">{flag.description}</p>
               {/if}
+              {#if flag.impact}
+                <div class="flag-impact">
+                  <ImpactBadge kind="quality" value={flag.impact.quality} measured={flag.impact.measured} />
+                  <ImpactBadge kind="vram" value={flag.impact.vram} measured={flag.impact.measured} />
+                </div>
+              {/if}
               {#if labels}
                 <div class="slider-labels">
                   <span class="slider-min">{labels.left}</span>
@@ -1004,6 +1011,13 @@
     color: var(--text-secondary);
     margin: 2px 0 4px;
     line-height: 1.35;
+  }
+
+  .flag-impact {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 4px;
   }
 
   .slider-labels {
