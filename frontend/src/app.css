@@ -15,8 +15,8 @@
   --ui-base: 18px;
   --ui-scale: 1;      /* 0.8 – 1.5, ajuste manual */
   --ui-font: 1;       /* 0.875 pequeño · 1 normal · 1.125 grande */
-  --sidebar-w: 12.5rem;
-  --sidebar-w-collapsed: 3.75rem;
+  --sidebar-w: min(12.5rem, 250px);
+  --sidebar-w-collapsed: min(3.75rem, 75px);
   --content-max: 2600px;
   --gutter: clamp(0.75rem, 1.6vw, 2rem);
   --panel-max: 100%;
