@@ -16,6 +16,7 @@
 
 ### Corregido
 
+- ui: La nota del gráfico Calidad/VRAM va en su propia línea <!-- c:3ea8a25 -->
 - api: La GPU de Ayuda muestra el modelo real, no el nombre de nvidia-smi <!-- c:0bb7553 -->
 - ui: Las pestañas de Ajustes ocupan todo el ancho, como Interfaz <!-- c:5bd9356 -->
 - ui: La cola distingue marcada-sin-ruta, evita duplicados y comparaciones por prefijo <!-- c:3d01a36 -->
