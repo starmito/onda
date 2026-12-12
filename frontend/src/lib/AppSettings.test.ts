@@ -91,7 +91,7 @@ describe('AppSettings', () => {
     unmount(app);
   });
 
-  it('al pasar a servidor habilita los campos y guarda el modo automáticamente', async () => {
+  it('al pasar a servidor habilita los campos sin guardar automáticamente', async () => {
     stubTauri(null);
 
     const app = render();
@@ -107,13 +107,7 @@ describe('AppSettings', () => {
     expect(url.disabled).toBe(false);
     expect(token.disabled).toBe(false);
 
-    const saved = saveCalls();
-    expect(saved.length).toBeGreaterThanOrEqual(1);
-    expect(saved[saved.length - 1]).toEqual({
-      mode: 'server',
-      server_url: 'http://127.0.0.1:3000',
-      server_token: '',
-    });
+    expect(saveCalls().length).toBe(0);
 
     unmount(app);
   });
@@ -142,6 +136,49 @@ describe('AppSettings', () => {
       server_url: 'http://10.0.0.5:3000',
       server_token: 'nuevo-token',
     });
+
+    unmount(app);
+  });
+
+  it('el aviso Guardado caduca a los 2 segundos', async () => {
+    vi.useFakeTimers();
+    try {
+      stubTauri({ server_url: 'http://192.168.1.87:3000', server_token: '', mode: 'server' });
+
+      const app = render();
+      await vi.advanceTimersByTimeAsync(0);
+
+      const button = target.querySelector('.btn-save') as HTMLButtonElement;
+      button.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(target.querySelector('.save-ok')).not.toBeNull();
+
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(target.querySelector('.save-ok')).toBeNull();
+
+      unmount(app);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('editar la URL oculta el aviso Guardado', async () => {
+    stubTauri({ server_url: 'http://192.168.1.87:3000', server_token: '', mode: 'server' });
+
+    const app = render();
+    await flush();
+
+    const button = target.querySelector('.btn-save') as HTMLButtonElement;
+    button.click();
+    await flush();
+    expect(target.querySelector('.save-ok')).not.toBeNull();
+
+    const url = target.querySelector('input[type="url"]') as HTMLInputElement;
+    url.value = 'http://10.0.0.9:3000';
+    url.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+
+    expect(target.querySelector('.save-ok')).toBeNull();
 
     unmount(app);
   });

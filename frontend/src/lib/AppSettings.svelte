@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { IconInfo, IconSave, IconCheck, IconTriangleAlert } from './icons';
   import {
     isTauri,
@@ -20,6 +20,7 @@
   let saving = $state(false);
   let saved = $state(false);
   let error = $state('');
+  let savedTimer: ReturnType<typeof setTimeout> | null = null;
 
   function normalizeMode(value: unknown): Mode {
     return value === 'server' ? 'server' : 'local';
@@ -77,20 +78,33 @@
     try {
       await saveRuntimeSettings(buildPayload());
       saved = true;
+      if (savedTimer) clearTimeout(savedTimer);
+      savedTimer = setTimeout(() => {
+        saved = false;
+        savedTimer = null;
+      }, 2000);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
     saving = false;
   }
 
-  async function handleModeChange(next: string) {
+  function hideSaved() {
+    saved = false;
+    error = '';
+  }
+
+  onDestroy(() => {
+    if (savedTimer) clearTimeout(savedTimer);
+  });
+
+  function handleModeChange(next: string) {
     mode = normalizeMode(next);
     if (mode === 'local') {
       applyLocalDefaults();
     } else if (!serverUrl.trim()) {
       serverUrl = LOCAL_URL;
     }
-    await persist();
   }
 </script>
 
@@ -134,6 +148,7 @@
             class="text-input"
             type="url"
             bind:value={serverUrl}
+            oninput={hideSaved}
             placeholder={LOCAL_URL}
             disabled={saving || !native || mode === 'local'}
             spellcheck="false"
@@ -147,6 +162,7 @@
             class="text-input"
             type="password"
             bind:value={serverToken}
+            oninput={hideSaved}
             placeholder="Opcional"
             disabled={saving || !native || mode === 'local'}
             spellcheck="false"
