@@ -427,19 +427,9 @@
   }
 
   .format-select {
-    padding: 0.35rem 0.6rem;
-    border-radius: 6px;
-    border: 1px solid var(--border-light);
-    background: var(--bg-surface);
-    color: var(--text-primary);
     font-size: 0.8rem;
-    font-weight: 600;
-    cursor: pointer;
-    outline: none;
     min-width: 80px;
   }
-  .format-select:focus { border-color: var(--accent); }
-  .format-select:disabled { opacity: 0.6; cursor: not-allowed; }
 
   .merge-export-btn {
     display: inline-flex;

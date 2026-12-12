@@ -826,16 +826,7 @@
   }
 
   .candidate-picker select {
-    background: var(--bg);
-    border: 1px solid var(--border-light);
-    color: var(--text-primary);
-    padding: 8px 10px;
-    border-radius: 6px;
     font-size: 13px;
-  }
-
-  .candidate-picker select:disabled {
-    opacity: 0.6;
   }
 
   .storage-table {

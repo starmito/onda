@@ -797,11 +797,6 @@
   }
 
   .mode-select select {
-    padding: 0.4rem 0.6rem;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text-primary);
     font-size: 0.85rem;
   }
 
@@ -1247,11 +1242,6 @@
   }
 
   .effect-select {
-    padding: 0.45rem 0.6rem;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text-primary);
     font-size: 0.85rem;
   }
 
@@ -1371,11 +1361,6 @@
 
   .field-row select {
     grid-column: span 2;
-    padding: 0.35rem 0.5rem;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--text-primary);
     font-size: 0.85rem;
   }
 

@@ -763,31 +763,16 @@
   }
 
   .select {
-    background: var(--bg-primary);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    color: var(--text-primary);
-    padding: 0.5rem 0.75rem;
     font-size: 0.9rem;
-    outline: none;
-    transition: border-color 0.15s;
     min-width: 180px;
   }
 
-  .select:focus {
-    border-color: var(--accent);
-  }
-
   .select optgroup {
-    background: var(--bg-primary);
-    color: #a0a0c0;
     font-weight: 600;
     font-style: normal;
   }
 
   .select option {
-    background: var(--bg-surface);
-    color: var(--text-primary);
     padding: 0.3rem;
   }
 

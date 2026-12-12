@@ -97,8 +97,7 @@
 <style>
   .presets-section { width: 100%; box-sizing: border-box; background: var(--bg-surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin: 12px 0; }
   .presets-title { margin: 0 0 16px 0; color: var(--accent); font-size: 1rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
-  .preset-select-large { width: 100%; padding: 14px 16px; background: var(--bg-primary); border: 1px solid var(--border); border-radius: 8px; color: var(--text-primary); font-size: 16px; cursor: pointer; margin-bottom: 12px; }
-  .preset-select-large:focus { outline: none; border-color: var(--accent); }
+  .preset-select-large { width: 100%; font-size: 16px; margin-bottom: 12px; }
   .btn-execute-large { width: 100%; padding: 14px; background: var(--accent); color: #fff; border: none; border-radius: 8px; font-size: 17px; font-weight: bold; cursor: pointer; margin-bottom: 12px; transition: background 0.2s; }
   .btn-execute-large:hover { background: var(--accent-light); }
   .btn-execute-large:disabled { opacity: 0.3; cursor: not-allowed; }

@@ -1326,11 +1326,6 @@
   }
 
   .format-select {
-    padding: 0.45rem 0.5rem;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: var(--bg-surface);
-    color: var(--text-primary);
     font-size: 0.85rem;
   }
 

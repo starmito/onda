@@ -423,13 +423,7 @@
   }
 
   .log-filter {
-    background: #1e1e30;
-    border: 1px solid var(--border-light);
-    color: var(--text-secondary);
-    padding: 4px 8px;
-    border-radius: 4px;
     font-size: 12px;
-    cursor: pointer;
   }
 
   .btn-refresh {

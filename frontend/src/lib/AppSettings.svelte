@@ -266,24 +266,13 @@
   }
 
   .text-input {
-    background: var(--bg-surface);
+    background-color: var(--bg-surface);
     border: 1px solid var(--border-light);
     color: var(--text-primary);
     padding: 0.55rem 0.7rem;
     border-radius: 6px;
     font-size: 0.85rem;
     font-family: inherit;
-  }
-
-  select.text-input {
-    background: var(--bg-secondary, var(--bg-surface));
-    color: var(--text-primary);
-    border: 1px solid var(--border-light);
-    color-scheme: dark;
-  }
-
-  :global(body.light-theme) select.text-input {
-    color-scheme: light;
   }
 
   .text-input:disabled {

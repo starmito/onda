@@ -796,18 +796,8 @@
   }
 
   .field select {
-    padding: 0.4rem 0.6rem;
-    background: var(--bg-primary);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    color: var(--text-primary);
     font-size: 0.85rem;
-    outline: none;
-    cursor: pointer;
     width: 100%;
-  }
-  .field select:focus {
-    border-color: var(--accent);
   }
 
   .sliders {
