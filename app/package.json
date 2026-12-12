@@ -1,0 +1,12 @@
+{
+  "name": "onda-app",
+  "private": true,
+  "version": "4.0.0-alpha.1",
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
