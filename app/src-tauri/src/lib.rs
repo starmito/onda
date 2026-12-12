@@ -14,14 +14,36 @@ pub struct Settings {
     pub mode: String,
 }
 
+/// URL de inferencia local. Se usa como valor fijo del modo local y como
+/// relleno cuando el modo servidor no trae URL.
+const LOCAL_URL: &str = "http://127.0.0.1:3000";
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            server_url: "http://192.168.1.87:3000".to_string(),
+            server_url: LOCAL_URL.to_string(),
             server_token: String::new(),
-            mode: "server".to_string(),
+            mode: "local".to_string(),
         }
     }
+}
+
+/// Normaliza los ajustes antes de guardarlos o después de cargarlos.
+///
+/// - Un modo desconocido o vacío se convierte en `local`.
+/// - En modo `local`, la URL y el token son fijos y no dependen de la UI.
+fn normalize_settings(mut settings: Settings) -> Settings {
+    if settings.mode != "local" && settings.mode != "server" {
+        settings.mode = "local".to_string();
+    }
+    if settings.mode == "local" {
+        settings.server_url = LOCAL_URL.to_string();
+        settings.server_token = String::new();
+    }
+    if settings.mode == "server" && settings.server_url.trim().is_empty() {
+        settings.server_url = LOCAL_URL.to_string();
+    }
+    settings
 }
 
 fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -39,7 +61,9 @@ fn load_settings(app: tauri::AppHandle) -> Settings {
         Err(_) => return Settings::default(),
     };
     match fs::read_to_string(path) {
-        Ok(content) => serde_json::from_str(&content).unwrap_or_default(),
+        Ok(content) => serde_json::from_str(&content)
+            .map(normalize_settings)
+            .unwrap_or_default(),
         Err(_) => Settings::default(),
     }
 }
@@ -48,6 +72,7 @@ fn load_settings(app: tauri::AppHandle) -> Settings {
 #[tauri::command]
 fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String> {
     let path = settings_path(&app)?;
+    let settings = normalize_settings(settings);
     let content = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
     fs::write(path, content).map_err(|e| e.to_string())
 }
@@ -61,14 +86,14 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::Settings;
+    use super::{normalize_settings, Settings, LOCAL_URL};
 
     #[test]
     fn settings_round_trip() {
         let settings = Settings {
             server_url: "http://localhost:3000".to_string(),
             server_token: "token-secreto".to_string(),
-            mode: "local".to_string(),
+            mode: "server".to_string(),
         };
 
         let json = serde_json::to_string(&settings).expect("serializa");
@@ -78,10 +103,49 @@ mod tests {
     }
 
     #[test]
-    fn default_settings_are_sane() {
+    fn default_settings_are_local() {
         let settings = Settings::default();
-        assert_eq!(settings.server_url, "http://192.168.1.87:3000");
+        assert_eq!(settings.server_url, LOCAL_URL);
         assert_eq!(settings.server_token, "");
-        assert_eq!(settings.mode, "server");
+        assert_eq!(settings.mode, "local");
+    }
+
+    #[test]
+    fn saving_local_forces_url_and_token() {
+        let normalized = normalize_settings(Settings {
+            server_url: "http://192.168.1.87:3000".to_string(),
+            server_token: "token-secreto".to_string(),
+            mode: "local".to_string(),
+        });
+
+        assert_eq!(normalized.mode, "local");
+        assert_eq!(normalized.server_url, LOCAL_URL);
+        assert_eq!(normalized.server_token, "");
+    }
+
+    #[test]
+    fn invalid_mode_falls_back_to_local() {
+        let normalized = normalize_settings(Settings {
+            server_url: "http://192.168.1.87:3000".to_string(),
+            server_token: "token-secreto".to_string(),
+            mode: "banana".to_string(),
+        });
+
+        assert_eq!(normalized.mode, "local");
+        assert_eq!(normalized.server_url, LOCAL_URL);
+        assert_eq!(normalized.server_token, "");
+    }
+
+    #[test]
+    fn server_mode_keeps_url_and_token() {
+        let normalized = normalize_settings(Settings {
+            server_url: "http://192.168.1.87:3000".to_string(),
+            server_token: "token-secreto".to_string(),
+            mode: "server".to_string(),
+        });
+
+        assert_eq!(normalized.mode, "server");
+        assert_eq!(normalized.server_url, "http://192.168.1.87:3000");
+        assert_eq!(normalized.server_token, "token-secreto");
     }
 }
