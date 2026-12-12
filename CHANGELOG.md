@@ -6,6 +6,10 @@
 
 <!-- Escribe aquí, en cristiano, lo que verá el usuario en el aviso. -->
 
+### Corregido
+
+- tools: Al congelar, [Unreleased] queda antes de la version <!-- c:b00e804 -->
+
 ## [v3.5.21] - 2026-12-12
 
 ### Novedades
