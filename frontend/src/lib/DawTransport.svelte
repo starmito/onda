@@ -55,6 +55,7 @@
   let stemsDir = $state('');
   let groups = $state<StemGroup[]>([]);
   let selectedGroup = $state('');
+  let loadedGroup = $state('');
   let scanned = $state(false);
   let scanning = $state(false);
   let masterGain = $state(0);
@@ -199,6 +200,7 @@
       if (!path) return;
       const info = await invoke<TrackInfo>('load_track', { path });
       tracks = [toRow(info, 0)];
+      loadedGroup = '';
       warning = '';
       await refresh();
     } catch (err) {
@@ -210,18 +212,51 @@
 
   async function importGroup() {
     if (!selectedGroup) return;
+    const group = selectedGroup;
     error = '';
     warning = '';
     busy = true;
     try {
       const result = await invoke<ImportResult>('import_local_stem_group', {
         stemsDir,
-        group: selectedGroup,
+        group,
       });
       const infos = result?.tracks ?? [];
       tracks = infos.map((info, index) => toRow(info, index));
+      loadedGroup = group;
       warning = result?.warning ?? '';
       await refresh();
+    } catch (err) {
+      fail(err);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function deleteGroup() {
+    if (!selectedGroup) return;
+    const group = selectedGroup;
+    const loaded = loadedGroup === group;
+    const message = loaded
+      ? `¿Borrar el grupo "${group}" y sus ficheros del disco? El mezclador se vaciará.`
+      : `¿Borrar el grupo "${group}" y sus ficheros del disco?`;
+    if (!confirm(message)) return;
+
+    error = '';
+    warning = '';
+    busy = true;
+    try {
+      await invoke('delete_local_group', { stemsDir, group });
+      if (loaded) {
+        await invoke('clear_tracks');
+        tracks = [];
+        masterLevel = 0;
+        clipping = false;
+        loadedGroup = '';
+        await refresh();
+      }
+      selectedGroup = '';
+      await scanGroups();
     } catch (err) {
       fail(err);
     } finally {
@@ -237,6 +272,7 @@
       tracks = [];
       masterLevel = 0;
       clipping = false;
+      loadedGroup = '';
       await refresh();
     } catch (err) {
       fail(err);
@@ -435,15 +471,26 @@
       >
         Importar grupo
       </button>
+      <button
+        class="btn danger"
+        type="button"
+        onclick={() => void deleteGroup()}
+        disabled={!native || busy || !selectedGroup}
+        title="Borra la carpeta del grupo en el disco, no solo la sesión"
+      >
+        Borrar grupo
+      </button>
       {#if tracks.length > 0}
         <button
           class="btn secondary clear"
           type="button"
           onclick={() => void clearMixer()}
           disabled={!native || busy}
+          title="Quita las pistas del mezclador; no borra los ficheros"
         >
           Vaciar mezclador
         </button>
+        <span class="clear-hint">Solo sesión: no borra los ficheros</span>
       {/if}
     </div>
   </section>
@@ -980,6 +1027,21 @@
 
   .btn.secondary {
     background: var(--bg-surface);
+  }
+
+  .btn.danger {
+    border-color: #e5484d;
+    color: #ff8a8f;
+  }
+
+  .btn.danger:hover:not(:disabled) {
+    background: rgba(229, 72, 77, 0.18);
+    border-color: #ff6369;
+  }
+
+  .clear-hint {
+    font-size: 0.72rem;
+    color: var(--text-muted);
   }
 
   .btn.control.play {

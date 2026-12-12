@@ -21,6 +21,9 @@ pub struct LocalStorage {
     /// Resultados / grupos del DAW (`<raíz>/stems`).
     #[serde(default)]
     pub stems_dir: String,
+    /// Subidas para cambio de tono (`<raíz>/input_rubberband`).
+    #[serde(default)]
+    pub input_rubberband_dir: String,
     /// Proyectos del DAW (`<raíz>/projects`).
     #[serde(default)]
     pub projects_dir: String,
@@ -47,6 +50,7 @@ impl LocalStorage {
             root_dir: root.trim().to_string(),
             input_dir: join("input"),
             stems_dir: join("stems"),
+            input_rubberband_dir: join("input_rubberband"),
             projects_dir: join("projects"),
             exports_dir: join("exports"),
             cache_dir: join("cache"),
@@ -181,6 +185,7 @@ fn ensure_storage_dirs(storage: &LocalStorage) -> Result<(), String> {
         &storage.root_dir,
         &storage.input_dir,
         &storage.stems_dir,
+        &storage.input_rubberband_dir,
         &storage.projects_dir,
         &storage.exports_dir,
         &storage.cache_dir,
@@ -220,6 +225,11 @@ fn normalize_settings(mut settings: Settings) -> Settings {
     let root = PathBuf::from(settings.storage.root_dir.trim());
     fill_if_empty(&mut settings.storage.input_dir, &root, "input");
     fill_if_empty(&mut settings.storage.stems_dir, &root, "stems");
+    fill_if_empty(
+        &mut settings.storage.input_rubberband_dir,
+        &root,
+        "input_rubberband",
+    );
     fill_if_empty(&mut settings.storage.projects_dir, &root, "projects");
     fill_if_empty(&mut settings.storage.exports_dir, &root, "exports");
     fill_if_empty(&mut settings.storage.cache_dir, &root, "cache");
@@ -346,6 +356,11 @@ fn local_storage_usage(app: tauri::AppHandle) -> Result<Vec<FolderUsage>, String
     let folders = [
         ("input_dir", "Entradas", &storage.input_dir),
         ("stems_dir", "Resultados / stems", &storage.stems_dir),
+        (
+            "input_rubberband_dir",
+            "Subidas de tono",
+            &storage.input_rubberband_dir,
+        ),
         ("projects_dir", "Proyectos", &storage.projects_dir),
         ("exports_dir", "Exportaciones", &storage.exports_dir),
         ("cache_dir", "Caché", &storage.cache_dir),
@@ -418,6 +433,82 @@ fn list_local_stems(stems_dir: String) -> Result<local::StemsResponse, String> {
     local::list_local_stems(&stems_dir)
 }
 
+/// Borra la carpeta completa de un grupo de stems (`stems_dir/<group>`).
+#[tauri::command]
+fn delete_local_group(stems_dir: String, group: String) -> Result<(), String> {
+    local::delete_local_group(&stems_dir, &group)
+}
+
+/// Lista las subidas de tono locales (input_rubberband y grupos con subgrupos).
+#[tauri::command]
+fn list_local_pitch_uploads(
+    input_rubberband_dir: String,
+    stems_dir: String,
+) -> Vec<local::PitchUpload> {
+    local::list_local_pitch_uploads(&input_rubberband_dir, &stems_dir)
+}
+
+/// Lista los subgrupos de tono locales de una canción/grupo.
+#[tauri::command]
+fn list_local_pitch_subgroups(stems_dir: String, song: String) -> Vec<local::PitchSubgroup> {
+    local::list_local_pitch_subgroups(&stems_dir, &song)
+}
+
+/// Borra una subida de tono de `input_rubberband`.
+#[tauri::command]
+fn delete_local_pitch_upload(input_rubberband_dir: String, name: String) -> Result<(), String> {
+    local::delete_local_pitch_upload(&input_rubberband_dir, &name)
+}
+
+/// Borra un subgrupo de tono de una canción/grupo.
+#[tauri::command]
+fn delete_local_pitch_subgroup(stems_dir: String, song: String, pitch: i32) -> Result<(), String> {
+    local::delete_local_pitch_subgroup(&stems_dir, &song, pitch)
+}
+
+/// Borra un stem concreto de un subgrupo de tono.
+#[tauri::command]
+fn delete_local_pitch_stem(
+    stems_dir: String,
+    song: String,
+    pitch: i32,
+    file: String,
+) -> Result<(), String> {
+    local::delete_local_pitch_stem(&stems_dir, &song, pitch, &file)
+}
+
+/// Borra un stem concreto de un grupo de resultados.
+#[tauri::command]
+fn delete_local_stem(stems_dir: String, song: String, file: String) -> Result<(), String> {
+    local::delete_local_stem(&stems_dir, &song, &file)
+}
+
+/// Aplica el cambio de tono a todos los stems de un grupo (CPU, local).
+#[tauri::command]
+async fn pitch_local_group(
+    stems_dir: String,
+    song: String,
+    pitch: i32,
+) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || local::pitch_local_group(&stems_dir, &song, pitch))
+        .await
+        .map_err(|err| format!("El cambio de tono falló: {err}"))?
+}
+
+/// Aplica el cambio de tono a un fichero suelto (CPU, local).
+#[tauri::command]
+async fn pitch_local_file(
+    input_rubberband_dir: String,
+    file: String,
+    pitch: i32,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        local::pitch_local_file(&input_rubberband_dir, &file, pitch)
+    })
+    .await
+    .map_err(|err| format!("El cambio de tono falló: {err}"))?
+}
+
 /// Descarga los ficheros de un grupo desde el servidor a `stems_dir/song`.
 ///
 /// **Solo** se llama tras una inferencia; nunca para listar o reproducir.
@@ -448,6 +539,15 @@ pub fn run() {
             delete_local_input,
             list_local_results,
             list_local_stems,
+            delete_local_group,
+            list_local_pitch_uploads,
+            list_local_pitch_subgroups,
+            delete_local_pitch_upload,
+            delete_local_pitch_subgroup,
+            delete_local_pitch_stem,
+            delete_local_stem,
+            pitch_local_group,
+            pitch_local_file,
             download_results_to_local,
             audio::commands::open_audio_dialog,
             audio::commands::load_track,
@@ -487,6 +587,10 @@ mod tests {
         assert!(storage.root_dir.ends_with("Onda"));
         assert_eq!(storage.input_dir, format!("{root}/input"));
         assert_eq!(storage.stems_dir, format!("{root}/stems"));
+        assert_eq!(
+            storage.input_rubberband_dir,
+            format!("{root}/input_rubberband")
+        );
         assert_eq!(storage.projects_dir, format!("{root}/projects"));
         assert_eq!(storage.exports_dir, format!("{root}/exports"));
         assert_eq!(storage.cache_dir, format!("{root}/cache"));
@@ -535,6 +639,7 @@ mod tests {
                 root_dir: "/tmp/Onda-test".to_string(),
                 input_dir: "  ".to_string(),
                 stems_dir: String::new(),
+                input_rubberband_dir: String::new(),
                 projects_dir: String::new(),
                 exports_dir: String::new(),
                 cache_dir: String::new(),
@@ -545,6 +650,10 @@ mod tests {
 
         assert_eq!(normalized.storage.input_dir, "/tmp/Onda-test/input");
         assert_eq!(normalized.storage.stems_dir, "/tmp/Onda-test/stems");
+        assert_eq!(
+            normalized.storage.input_rubberband_dir,
+            "/tmp/Onda-test/input_rubberband"
+        );
         assert_eq!(normalized.storage.logs_dir, "/tmp/Onda-test/logs");
         assert!(!normalized.storage.stems_dir.trim().is_empty());
     }
@@ -559,6 +668,7 @@ mod tests {
                 root_dir: "/home/onda/Onda".to_string(),
                 input_dir: "/música/mis-stems".to_string(),
                 stems_dir: "/música/mis-stems".to_string(),
+                input_rubberband_dir: String::new(),
                 projects_dir: String::new(),
                 exports_dir: String::new(),
                 cache_dir: String::new(),

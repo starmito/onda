@@ -1,11 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   deleteInput,
+  deletePitchStem,
+  deletePitchSubgroup,
+  deletePitchUpload,
+  deleteSong,
   downloadUrl,
   ensureServerUploaded,
   getInputs,
+  getPitchSubgroups,
+  getPitchUploads,
   getResults,
   listStems,
+  pitchDownloadUrl,
+  pitchFile,
+  pitchInputDownloadUrl,
+  pitchStems,
   separateAudio,
   uploadAudio,
 } from './api';
@@ -15,6 +25,7 @@ const STORAGE: LocalStorage = {
   root_dir: '/home/onda/Onda',
   input_dir: '/home/onda/Onda/input',
   stems_dir: '/home/onda/Onda/stems',
+  input_rubberband_dir: '/home/onda/Onda/input_rubberband',
   projects_dir: '/home/onda/Onda/projects',
   exports_dir: '/home/onda/Onda/exports',
   cache_dir: '/home/onda/Onda/cache',
@@ -63,7 +74,47 @@ function stubTauri(mode: 'local' | 'server') {
         ]);
       case 'list_local_stems':
         return Promise.resolve({ output: { a: ['vocals.wav'] }, pitch: [] });
+      case 'list_local_pitch_uploads':
+        return Promise.resolve([
+          {
+            name: 'a.wav',
+            path: `${STORAGE.input_rubberband_dir}/a.wav`,
+            subgroups: [
+              {
+                pitch: -1,
+                files: [
+                  {
+                    name: 'a_pitch-1.wav',
+                    path: `${STORAGE.input_rubberband_dir}/a_pitch-1/a_pitch-1.wav`,
+                  },
+                ],
+              },
+            ],
+          },
+        ]);
+      case 'list_local_pitch_subgroups':
+        return Promise.resolve([
+          {
+            pitch: 2,
+            files: [
+              {
+                name: 'vocals_pitch+2.wav',
+                path: `${STORAGE.stems_dir}/a/a_pitch+2/vocals_pitch+2.wav`,
+              },
+            ],
+          },
+        ]);
+      case 'pitch_local_group':
+        return Promise.resolve([`${STORAGE.stems_dir}/a/a_pitch+2/vocals_pitch+2.wav`]);
+      case 'pitch_local_file':
+        return Promise.resolve(
+          `${STORAGE.input_rubberband_dir}/a_pitch+2/a_pitch+2.wav`,
+        );
       case 'delete_local_input':
+      case 'delete_local_group':
+      case 'delete_local_pitch_upload':
+      case 'delete_local_pitch_subgroup':
+      case 'delete_local_pitch_stem':
       case 'plugin:fs|write_file':
         return Promise.resolve();
       case 'plugin:fs|read_file':
@@ -211,6 +262,97 @@ describe('separateAudio in the native app', () => {
     await expect(separateAudio({ preset: 'p', input: '/x.wav' })).rejects.toThrow(
       'La inferencia local llegará en beta.3',
     );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('pitch operations in the native app', () => {
+  it('lists uploads and subgroups with local commands, never fetch', async () => {
+    const uploads = await getPitchUploads();
+    expect(uploads[0].name).toBe('a.wav');
+    expect(calls('list_local_pitch_uploads')[0][1]).toEqual({
+      inputRubberbandDir: STORAGE.input_rubberband_dir,
+      stemsDir: STORAGE.stems_dir,
+    });
+
+    const subgroups = await getPitchSubgroups('a');
+    expect(subgroups[0].pitch).toBe(2);
+    expect(calls('list_local_pitch_subgroups')[0][1]).toEqual({
+      stemsDir: STORAGE.stems_dir,
+      song: 'a',
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('deletes pitch uploads, subgroups and stems with local commands', async () => {
+    await deletePitchUpload('../../a.wav');
+    expect(calls('delete_local_pitch_upload')[0][1]).toEqual({
+      inputRubberbandDir: STORAGE.input_rubberband_dir,
+      name: 'a.wav',
+    });
+
+    await deletePitchSubgroup('a', 2);
+    expect(calls('delete_local_pitch_subgroup')[0][1]).toEqual({
+      stemsDir: STORAGE.stems_dir,
+      song: 'a',
+      pitch: 2,
+    });
+
+    await deletePitchStem('a', 2, '../vocals_pitch+2.wav');
+    expect(calls('delete_local_pitch_stem')[0][1]).toEqual({
+      stemsDir: STORAGE.stems_dir,
+      song: 'a',
+      pitch: 2,
+      file: 'vocals_pitch+2.wav',
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('shifts audio locally and reuses local paths', async () => {
+    const shifted = await pitchStems('a', 2);
+    expect(calls('pitch_local_group')[0][1]).toEqual({
+      stemsDir: STORAGE.stems_dir,
+      song: 'a',
+      pitch: 2,
+    });
+    expect(shifted.files[0].name).toBe('vocals_pitch+2.wav');
+
+    const file = await pitchFile('a.wav', 2);
+    expect(calls('pitch_local_file')[0][1]).toEqual({
+      inputRubberbandDir: STORAGE.input_rubberband_dir,
+      file: 'a.wav',
+      pitch: 2,
+    });
+    expect(file.files[0].path).toBe(
+      `${STORAGE.input_rubberband_dir}/a_pitch+2/a_pitch+2.wav`,
+    );
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('builds local asset URLs for pitch playback and downloads', () => {
+    const inputUrl = pitchInputDownloadUrl('a.wav');
+    expect(inputUrl).toBe(
+      `asset://localhost/${encodeURIComponent(`${STORAGE.input_rubberband_dir}/a.wav`)}`,
+    );
+
+    const subgroupUrl = pitchDownloadUrl('a', 2, 'vocals_pitch+2.wav');
+    expect(subgroupUrl).toBe(
+      `asset://localhost/${encodeURIComponent(
+        `${STORAGE.stems_dir}/a/a_pitch+2/vocals_pitch+2.wav`,
+      )}`,
+    );
+    expect(subgroupUrl).not.toContain('/api/pitch/');
+  });
+
+  it('deleteSong removes the whole local group', async () => {
+    await deleteSong('a');
+    expect(calls('delete_local_group')[0][1]).toEqual({
+      stemsDir: STORAGE.stems_dir,
+      group: 'a',
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

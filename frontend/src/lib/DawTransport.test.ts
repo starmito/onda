@@ -49,6 +49,7 @@ function stubTauri() {
           root_dir: '/home/onda/Onda',
           input_dir: '/home/onda/Onda/input',
           stems_dir: '/home/onda/Onda/stems',
+          input_rubberband_dir: '/home/onda/Onda/input_rubberband',
           projects_dir: '/home/onda/Onda/projects',
           exports_dir: '/home/onda/Onda/exports',
           cache_dir: '/home/onda/Onda/cache',
@@ -141,6 +142,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete (window as unknown as { __TAURI__?: unknown }).__TAURI__;
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -341,6 +343,60 @@ describe('DawTransport', () => {
     const rows = target.querySelectorAll('.mixer-track');
     expect(rows.length).toBe(3);
     expect(rows[0].querySelector('.mixer-name')?.textContent).toBe('bass');
+
+    unmount(app);
+  });
+
+  it('Borrar grupo borra del disco y vacía el mezclador si era el cargado', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+
+    await chooseGroup('OJOS NEGROS(+1)');
+    button('Importar grupo').click();
+    await flush();
+    expect(target.querySelectorAll('.mixer-track').length).toBe(3);
+
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    groupsResponse = [];
+    button('Borrar grupo').click();
+    await flush();
+
+    expect(calls('delete_local_group').length).toBe(1);
+    expect(calls('delete_local_group')[0][1]).toEqual({
+      stemsDir: '/home/onda/Onda/stems',
+      group: 'OJOS NEGROS(+1)',
+    });
+    expect(calls('clear_tracks').length).toBeGreaterThanOrEqual(1);
+    expect(target.querySelectorAll('.mixer-track').length).toBe(0);
+
+    unmount(app);
+  });
+
+  it('no borra el grupo si se cancela la confirmación', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+
+    await chooseGroup('OJOS NEGROS(+1)');
+    vi.stubGlobal('confirm', vi.fn(() => false));
+    button('Borrar grupo').click();
+    await flush();
+
+    expect(calls('delete_local_group').length).toBe(0);
+
+    unmount(app);
+  });
+
+  it('«Vaciar mezclador» se presenta como solo sesión', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+    await openTrack();
+
+    const clear = button('Vaciar mezclador');
+    expect(clear.getAttribute('title')).toContain('no borra los ficheros');
+    expect(target.querySelector('.clear-hint')?.textContent).toContain('no borra los ficheros');
 
     unmount(app);
   });

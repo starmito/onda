@@ -30,6 +30,7 @@
     { key: 'root_dir', label: 'Carpeta raíz', hint: 'Base de las carpetas de la app. Al cambiarla se actualizan las subcarpetas que sigan el valor por defecto.' },
     { key: 'input_dir', label: 'Entradas' },
     { key: 'stems_dir', label: 'Resultados / stems', hint: 'Es la carpeta que usa el DAW para escanear e importar grupos.' },
+    { key: 'input_rubberband_dir', label: 'Subidas de tono', hint: 'Ficheros sueltos de Cambiar Tono.' },
     { key: 'projects_dir', label: 'Proyectos' },
     { key: 'exports_dir', label: 'Exportaciones' },
     { key: 'cache_dir', label: 'Caché' },
@@ -40,6 +41,7 @@
   const SUBFOLDERS: Partial<Record<FolderKey, string>> = {
     input_dir: 'input',
     stems_dir: 'stems',
+    input_rubberband_dir: 'input_rubberband',
     projects_dir: 'projects',
     exports_dir: 'exports',
     cache_dir: 'cache',

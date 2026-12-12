@@ -13,7 +13,9 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use ssstretch::Stretch;
 
+use crate::audio::decoder::decode_file;
 use crate::audio::stems::{list_local_stem_groups, AUDIO_EXTENSIONS};
 
 /// Una entrada de audio lista para la cola / el DAW.
@@ -60,6 +62,22 @@ pub struct PitchStemEntry {
 pub struct StemsResponse {
     pub output: BTreeMap<String, Vec<String>>,
     pub pitch: Vec<PitchStemEntry>,
+}
+
+/// Un subgrupo de tono con sus ficheros en disco.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PitchSubgroup {
+    pub pitch: i32,
+    pub files: Vec<ResultFile>,
+}
+
+/// Una subida de tono (fichero suelto o grupo con subgrupos).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PitchUpload {
+    pub name: String,
+    /// Ruta **absoluta local**.
+    pub path: String,
+    pub subgroups: Vec<PitchSubgroup>,
 }
 
 /// ¿La ruta tiene una extensión de audio conocida?
@@ -110,6 +128,82 @@ fn safe_relative_dir(name: &str) -> Result<PathBuf, String> {
         return Err("La ruta del grupo no es válida".to_string());
     }
     Ok(relative)
+}
+
+/// Sufijo de tono (`+2`, `-1`…) de un nombre de carpeta `*_pitch±N`.
+fn parse_pitch_suffix(name: &str) -> Option<i32> {
+    let idx = name.rfind("_pitch")?;
+    let suffix = &name[idx + "_pitch".len()..];
+    if suffix.is_empty() {
+        return None;
+    }
+    suffix.parse::<i32>().ok()
+}
+
+/// Nombre de carpeta de un subgrupo de tono para `song`.
+fn pitch_dir_name(song: &str, pitch: i32) -> String {
+    let base = Path::new(song)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(song);
+    format!("{base}_pitch{pitch:+}")
+}
+
+/// Valida que el tono sea distinto de cero y razonable (±24 semitonos).
+fn validate_pitch(pitch: i32) -> Result<(), String> {
+    if pitch == 0 {
+        return Err("El cambio de tono no puede ser 0 semitonos".to_string());
+    }
+    if !(-24..=24).contains(&pitch) {
+        return Err("El cambio de tono debe estar entre -24 y +24 semitonos".to_string());
+    }
+    Ok(())
+}
+
+/// Recoge los ficheros de audio de una carpeta, ordenados por nombre.
+fn collect_audio_files(dir: &Path) -> Vec<ResultFile> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        if !is_audio_path(&path) {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        files.push(ResultFile {
+            name: name.to_string(),
+            path: path.to_string_lossy().into_owned(),
+        });
+    }
+    files.sort_by(|a, b| a.name.cmp(&b.name));
+    files
+}
+
+/// Ruta relativa de `dir` respecto a `base` con separador `/`.
+fn relative_dir_name(base: &Path, dir: &Path) -> Option<String> {
+    let relative = dir.strip_prefix(base).ok()?;
+    let parts: Vec<String> = relative
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
 }
 
 /// Añade las entradas de `input_dir` a la lista.
@@ -328,6 +422,493 @@ pub fn list_local_stems(stems_dir: &str) -> Result<StemsResponse, String> {
     })
 }
 
+/// Borra la carpeta completa de un grupo dentro de `stems_dir`.
+pub fn delete_local_group(stems_dir: &str, group: &str) -> Result<(), String> {
+    let base = Path::new(stems_dir.trim());
+    if base.as_os_str().is_empty() {
+        return Err("No hay una carpeta de stems configurada".to_string());
+    }
+    let relative = safe_relative_dir(group)?;
+    let dir = base.join(&relative);
+
+    let metadata = fs::symlink_metadata(&dir)
+        .map_err(|_| format!("El grupo «{group}» no existe en la carpeta de stems"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(format!(
+            "El grupo «{group}» no existe en la carpeta de stems"
+        ));
+    }
+
+    fs::remove_dir_all(&dir).map_err(|err| format!("No se pudo borrar «{group}»: {err}"))
+}
+
+/// Borra un stem concreto de un grupo de resultados (`stems_dir/<song>/<file>`).
+pub fn delete_local_stem(stems_dir: &str, song: &str, file: &str) -> Result<(), String> {
+    let base = Path::new(stems_dir.trim());
+    if base.as_os_str().is_empty() {
+        return Err("No hay una carpeta de stems configurada".to_string());
+    }
+    let song_rel = safe_relative_dir(song)?;
+    let name = safe_file_name(file)?;
+    let path = base.join(song_rel).join(name);
+    if !path.is_file() {
+        return Err(format!("El fichero «{name}» no existe"));
+    }
+    fs::remove_file(&path).map_err(|err| format!("No se pudo borrar «{name}»: {err}"))
+}
+
+/// Carpeta de un subgrupo de tono (`<song>/<song>_pitch±N` o `<song>/pitch/<n>`).
+fn pitch_subgroup_dir(stems_dir: &str, song: &str, pitch: i32) -> Result<Option<PathBuf>, String> {
+    let base = Path::new(stems_dir.trim());
+    if base.as_os_str().is_empty() {
+        return Ok(None);
+    }
+    let song_rel = safe_relative_dir(song)?;
+    let song_dir = base.join(song_rel);
+
+    let direct = song_dir.join(pitch_dir_name(song, pitch));
+    if direct.is_dir() {
+        return Ok(Some(direct));
+    }
+    let nested = song_dir.join("pitch").join(pitch.to_string());
+    if nested.is_dir() {
+        return Ok(Some(nested));
+    }
+    Ok(None)
+}
+
+/// Lista los subgrupos de tono locales de una canción/grupo.
+pub fn list_local_pitch_subgroups(stems_dir: &str, song: &str) -> Vec<PitchSubgroup> {
+    let Ok(relative) = safe_relative_dir(song) else {
+        return Vec::new();
+    };
+    let base = Path::new(stems_dir.trim());
+    if base.as_os_str().is_empty() {
+        return Vec::new();
+    }
+    let song_dir = base.join(relative);
+    if !song_dir.is_dir() {
+        return Vec::new();
+    }
+
+    let mut subgroups: Vec<PitchSubgroup> = Vec::new();
+    if let Ok(entries) = fs::read_dir(&song_dir) {
+        for entry in entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if !file_type.is_dir() {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            let Some(pitch) = parse_pitch_suffix(&name) else {
+                continue;
+            };
+            let files = collect_audio_files(&entry.path());
+            if !files.is_empty() {
+                subgroups.push(PitchSubgroup { pitch, files });
+            }
+        }
+    }
+
+    let pitch_root = song_dir.join("pitch");
+    if let Ok(entries) = fs::read_dir(&pitch_root) {
+        for entry in entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if !file_type.is_dir() {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            let Ok(pitch) = name.parse::<i32>() else {
+                continue;
+            };
+            let files = collect_audio_files(&entry.path());
+            if !files.is_empty() && !subgroups.iter().any(|group| group.pitch == pitch) {
+                subgroups.push(PitchSubgroup { pitch, files });
+            }
+        }
+    }
+
+    subgroups.sort_by_key(|group| group.pitch);
+    subgroups
+}
+
+/// Subgrupos de tono de un fichero de `input_rubberband` (`<base>_pitch±N`).
+fn upload_pitch_subgroups(input_dir: &Path, base_name: &str) -> Vec<PitchSubgroup> {
+    let Ok(entries) = fs::read_dir(input_dir) else {
+        return Vec::new();
+    };
+    let mut subgroups = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        let Some(pitch) = parse_pitch_suffix(&name) else {
+            continue;
+        };
+        let expected = format!("{base_name}_pitch");
+        if !name.starts_with(&expected) {
+            continue;
+        }
+        let files = collect_audio_files(&entry.path());
+        if !files.is_empty() {
+            subgroups.push(PitchSubgroup { pitch, files });
+        }
+    }
+    subgroups.sort_by_key(|group| group.pitch);
+    subgroups
+}
+
+/// Recorre `stems_dir` y anota las carpetas padre de subgrupos `*_pitch±N`.
+fn collect_pitch_groups(base: &Path, dir: &Path, out: &mut BTreeMap<String, PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut subdirs = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() || file_type.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if parse_pitch_suffix(name).is_some() {
+            if let Some(relative) = relative_dir_name(base, dir) {
+                out.entry(relative).or_insert_with(|| dir.to_path_buf());
+            }
+            continue;
+        }
+        subdirs.push(path);
+    }
+    subdirs.sort();
+    for subdir in subdirs {
+        collect_pitch_groups(base, &subdir, out);
+    }
+}
+
+/// Lista las subidas de tono locales: ficheros de `input_rubberband_dir` y
+/// grupos de `stems_dir` que tengan subcarpetas de tono.
+pub fn list_local_pitch_uploads(input_rubberband_dir: &str, stems_dir: &str) -> Vec<PitchUpload> {
+    let mut uploads = Vec::new();
+
+    let input = Path::new(input_rubberband_dir.trim());
+    if !input.as_os_str().is_empty() {
+        if let Ok(entries) = fs::read_dir(input) {
+            for entry in entries.flatten() {
+                let Ok(file_type) = entry.file_type() else {
+                    continue;
+                };
+                if !file_type.is_file() {
+                    continue;
+                }
+                let path = entry.path();
+                if !is_audio_path(&path) {
+                    continue;
+                }
+                let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                    continue;
+                };
+                let base_name = song_from_name(name);
+                uploads.push(PitchUpload {
+                    name: name.to_string(),
+                    path: path.to_string_lossy().into_owned(),
+                    subgroups: upload_pitch_subgroups(input, &base_name),
+                });
+            }
+        }
+    }
+
+    let stems = Path::new(stems_dir.trim());
+    if !stems.as_os_str().is_empty() && stems.is_dir() {
+        let mut groups = BTreeMap::new();
+        collect_pitch_groups(stems, stems, &mut groups);
+        for (name, path) in groups {
+            let subgroups = list_local_pitch_subgroups(stems_dir, &name);
+            if subgroups.is_empty() {
+                continue;
+            }
+            uploads.push(PitchUpload {
+                name,
+                path: path.to_string_lossy().into_owned(),
+                subgroups,
+            });
+        }
+    }
+
+    uploads.sort_by(|a, b| a.name.cmp(&b.name));
+    uploads
+}
+
+/// Borra una subida de tono de `input_rubberband`.
+pub fn delete_local_pitch_upload(input_rubberband_dir: &str, name: &str) -> Result<(), String> {
+    let dir = input_rubberband_dir.trim();
+    if dir.is_empty() {
+        return Err("No hay una carpeta de subidas de tono configurada".to_string());
+    }
+    let name = safe_file_name(name)?;
+    let path = Path::new(dir).join(name);
+    if !path.is_file() {
+        return Err(format!("El fichero «{name}» no existe"));
+    }
+    fs::remove_file(&path).map_err(|err| format!("No se pudo borrar «{name}»: {err}"))
+}
+
+/// Borra un subgrupo de tono completo.
+pub fn delete_local_pitch_subgroup(stems_dir: &str, song: &str, pitch: i32) -> Result<(), String> {
+    validate_pitch(pitch)?;
+    let dir = pitch_subgroup_dir(stems_dir, song, pitch)?
+        .ok_or_else(|| format!("El subgrupo de tono {pitch:+} de «{song}» no existe"))?;
+    fs::remove_dir_all(&dir).map_err(|err| format!("No se pudo borrar el subgrupo de tono: {err}"))
+}
+
+/// Borra un stem concreto de un subgrupo de tono.
+pub fn delete_local_pitch_stem(
+    stems_dir: &str,
+    song: &str,
+    pitch: i32,
+    file: &str,
+) -> Result<(), String> {
+    validate_pitch(pitch)?;
+    let name = safe_file_name(file)?;
+    let dir = pitch_subgroup_dir(stems_dir, song, pitch)?
+        .ok_or_else(|| format!("El subgrupo de tono {pitch:+} de «{song}» no existe"))?;
+    let path = dir.join(name);
+    if !path.is_file() {
+        return Err(format!("El fichero «{name}» no existe"));
+    }
+    fs::remove_file(&path).map_err(|err| format!("No se pudo borrar «{name}»: {err}"))
+}
+
+/// Aplica un cambio de tono a `samples` (intercalado) con Signalsmith Stretch.
+///
+/// Replica el procesado «exacto» de la biblioteca: pre-roll, compensación de
+/// latencia y volcado final, de modo que la duración se conserva y no se pierde
+/// el final del audio.
+fn shift_samples(samples: &[f32], sample_rate: u32, channels: u16, pitch: i32) -> Vec<f32> {
+    let channel_count = channels.max(1) as usize;
+    let frames = samples.len() / channel_count;
+    if frames == 0 {
+        return Vec::new();
+    }
+
+    let mut planar: Vec<Vec<f32>> = vec![vec![0.0f32; frames]; channel_count];
+    for (frame_index, frame) in samples.chunks_exact(channel_count).enumerate() {
+        for (channel, value) in frame.iter().enumerate() {
+            planar[channel][frame_index] = *value;
+        }
+    }
+
+    let mut stretch = Stretch::new();
+    stretch.preset_default(channel_count as i32, sample_rate as f32);
+    stretch.set_transpose_semitones(pitch as f32, None);
+
+    let input_latency = stretch.input_latency().max(0) as usize;
+    let output_latency = stretch.output_latency().max(0) as usize;
+    if frames < output_latency * 2 {
+        return samples.to_vec();
+    }
+
+    // Pre-roll con el centro del audio de entrada.
+    let seek_len = input_latency.min(frames);
+    if seek_len > 0 {
+        let seek_inputs: Vec<Vec<f32>> = planar
+            .iter()
+            .map(|channel| channel[..seek_len].to_vec())
+            .collect();
+        stretch.seek_vec(&seek_inputs, seek_len as i32, 1.0);
+    }
+
+    // Entrada rellenada con ceros desde el centro, como en `exact`.
+    let mut padded: Vec<Vec<f32>> = vec![vec![0.0f32; frames]; channel_count];
+    for channel in 0..channel_count {
+        for index in 0..frames {
+            let source = input_latency + index;
+            if source < frames {
+                padded[channel][index] = planar[channel][source];
+            }
+        }
+    }
+
+    let mut output: Vec<Vec<f32>> = vec![vec![0.0f32; frames]; channel_count];
+    stretch.process_vec(&padded, frames as i32, &mut output, frames as i32);
+
+    // Pliega el primer tramo sobre sí mismo y desplaza la latencia de salida.
+    let fold = (frames - output_latency).min(output_latency);
+    for channel in 0..channel_count {
+        for index in 0..fold {
+            output[channel][index + output_latency] -= output[channel][output_latency - 1 - index];
+        }
+        for index in 0..frames - output_latency {
+            output[channel][index] = output[channel][index + output_latency];
+        }
+    }
+
+    // Volcado final en la cola del buffer.
+    if output_latency > 0 {
+        let mut flushed: Vec<Vec<f32>> = vec![vec![0.0f32; output_latency]; channel_count];
+        stretch.flush_vec(&mut flushed, output_latency as i32);
+        let offset = frames - output_latency;
+        for channel in 0..channel_count {
+            for index in 0..output_latency {
+                output[channel][offset + index] = flushed[channel][index];
+            }
+        }
+    }
+
+    let mut interleaved = vec![0.0f32; frames * channel_count];
+    for frame_index in 0..frames {
+        for channel in 0..channel_count {
+            interleaved[frame_index * channel_count + channel] = output[channel][frame_index];
+        }
+    }
+    interleaved
+}
+
+/// Escribe muestras `f32` intercaladas como WAV de 32 bits float.
+fn write_wav_f32(
+    path: &Path,
+    samples: &[f32],
+    sample_rate: u32,
+    channels: u16,
+) -> Result<(), String> {
+    let spec = hound::WavSpec {
+        channels,
+        sample_rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(path, spec)
+        .map_err(|err| format!("No se pudo crear «{}»: {err}", path.display()))?;
+    for sample in samples {
+        writer
+            .write_sample(*sample)
+            .map_err(|err| format!("No se pudo escribir «{}»: {err}", path.display()))?;
+    }
+    writer
+        .finalize()
+        .map_err(|err| format!("No se pudo cerrar «{}»: {err}", path.display()))
+}
+
+/// Aplica el cambio de tono a un fichero y lo escribe en `output`.
+fn pitch_file_to_wav(input: &Path, output: &Path, pitch: i32) -> Result<(), String> {
+    let decoded = decode_file(input, None)?;
+    let shifted = shift_samples(
+        &decoded.samples,
+        decoded.sample_rate,
+        decoded.channels,
+        pitch,
+    );
+    write_wav_f32(output, &shifted, decoded.sample_rate, decoded.channels)
+}
+
+/// Aplica el cambio de tono a todos los stems del grupo y guarda el subgrupo.
+pub fn pitch_local_group(stems_dir: &str, song: &str, pitch: i32) -> Result<Vec<String>, String> {
+    validate_pitch(pitch)?;
+    let base = Path::new(stems_dir.trim());
+    if base.as_os_str().is_empty() {
+        return Err("No hay una carpeta de stems configurada".to_string());
+    }
+    let song_rel = safe_relative_dir(song)?;
+    let song_dir = base.join(&song_rel);
+    if !song_dir.is_dir() {
+        return Err(format!(
+            "El grupo «{song}» no existe en la carpeta de stems"
+        ));
+    }
+
+    let out_dir = song_dir.join(pitch_dir_name(song, pitch));
+    fs::create_dir_all(&out_dir)
+        .map_err(|err| format!("No se pudo crear «{}»: {err}", out_dir.display()))?;
+
+    let entries = fs::read_dir(&song_dir)
+        .map_err(|err| format!("No se pudo leer «{}»: {err}", song_dir.display()))?;
+
+    let suffix = format!("_pitch{pitch:+}");
+    let mut written = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_file() {
+            continue;
+        }
+        let input_path = entry.path();
+        if !is_audio_path(&input_path) {
+            continue;
+        }
+        let Some(name) = input_path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+
+        let output_path = if name.to_lowercase().contains("drums") {
+            let destination = out_dir.join(name);
+            fs::copy(&input_path, &destination)
+                .map_err(|err| format!("No se pudo copiar el stem de batería «{name}»: {err}"))?;
+            destination
+        } else {
+            let stem = song_from_name(name);
+            let destination = out_dir.join(format!("{stem}{suffix}.wav"));
+            pitch_file_to_wav(&input_path, &destination, pitch)?;
+            destination
+        };
+        written.push(output_path.to_string_lossy().into_owned());
+    }
+
+    if written.is_empty() {
+        return Err(format!(
+            "El grupo «{song}» no contiene ficheros de audio para cambiar de tono"
+        ));
+    }
+
+    written.sort();
+    Ok(written)
+}
+
+/// Aplica el cambio de tono a un fichero suelto de `input_rubberband`.
+pub fn pitch_local_file(
+    input_rubberband_dir: &str,
+    file: &str,
+    pitch: i32,
+) -> Result<String, String> {
+    validate_pitch(pitch)?;
+    let dir = input_rubberband_dir.trim();
+    if dir.is_empty() {
+        return Err("No hay una carpeta de subidas de tono configurada".to_string());
+    }
+    let name = safe_file_name(file)?;
+    let input_path = Path::new(dir).join(name);
+    if !input_path.is_file() {
+        return Err(format!("El fichero «{name}» no existe"));
+    }
+
+    let base_name = song_from_name(name);
+    let suffix = format!("_pitch{pitch:+}");
+    let out_dir = Path::new(dir).join(format!("{base_name}{suffix}"));
+    fs::create_dir_all(&out_dir)
+        .map_err(|err| format!("No se pudo crear «{}»: {err}", out_dir.display()))?;
+    let output_path = out_dir.join(format!("{base_name}{suffix}.wav"));
+    pitch_file_to_wav(&input_path, &output_path, pitch)?;
+
+    Ok(output_path.to_string_lossy().into_owned())
+}
+
 /// Codifica un segmento de ruta para usarlo en una URL.
 fn encode_segment(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
@@ -445,8 +1026,10 @@ pub async fn download_results_to_local(
 #[cfg(test)]
 mod tests {
     use super::{
-        delete_local_input, list_local_inputs, list_local_results, list_local_stems,
-        save_local_input,
+        delete_local_group, delete_local_input, delete_local_pitch_stem,
+        delete_local_pitch_subgroup, delete_local_pitch_upload, list_local_inputs,
+        list_local_pitch_subgroups, list_local_pitch_uploads, list_local_results, list_local_stems,
+        pitch_local_file, pitch_local_group, save_local_input,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -634,6 +1217,204 @@ mod tests {
             vec!["drums.wav".to_string(), "vocals.wav".to_string()]
         );
         assert!(response.pitch.is_empty());
+
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn delete_local_group_removes_the_folder_and_rejects_escape() {
+        let base = temp_dir("delete-group");
+        let stems = base.join("stems");
+        touch(&stems.join("cancion").join("vocals.wav"), b"a");
+        touch(&stems.join("cancion").join("drums.wav"), b"a");
+
+        delete_local_group(stems.to_str().unwrap(), "cancion").expect("borra grupo");
+        assert!(!stems.join("cancion").exists());
+        assert!(delete_local_group(stems.to_str().unwrap(), "cancion").is_err());
+
+        assert!(delete_local_group(stems.to_str().unwrap(), "../fuera").is_err());
+        assert!(delete_local_group(stems.to_str().unwrap(), "/etc").is_err());
+
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn lists_local_pitch_subgroups_from_folder_names() {
+        let base = temp_dir("pitch-subgroups");
+        let stems = base.join("stems");
+        touch(
+            &stems
+                .join("cancion")
+                .join("cancion_pitch+2")
+                .join("vocals_pitch+2.wav"),
+            b"a",
+        );
+        touch(
+            &stems
+                .join("cancion")
+                .join("cancion_pitch-1")
+                .join("drums.wav"),
+            b"a",
+        );
+        touch(&stems.join("cancion").join("vocals.wav"), b"a");
+
+        let subgroups = list_local_pitch_subgroups(stems.to_str().unwrap(), "cancion");
+        assert_eq!(subgroups.len(), 2);
+        assert_eq!(subgroups[0].pitch, -1);
+        assert_eq!(subgroups[0].files[0].name, "drums.wav");
+        assert_eq!(subgroups[1].pitch, 2);
+        assert!(PathBuf::from(&subgroups[1].files[0].path).is_absolute());
+
+        assert!(list_local_pitch_subgroups(stems.to_str().unwrap(), "otra").is_empty());
+
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn lists_local_pitch_uploads_from_input_and_groups() {
+        let base = temp_dir("pitch-uploads");
+        let input = base.join("input_rubberband");
+        let stems = base.join("stems");
+        touch(&input.join("tema.wav"), b"a");
+        touch(&input.join("tema_pitch-1").join("tema_pitch-1.wav"), b"a");
+        touch(
+            &stems
+                .join("grupo")
+                .join("grupo_pitch+3")
+                .join("voz_pitch+3.wav"),
+            b"a",
+        );
+        touch(&stems.join("grupo").join("voz.wav"), b"a");
+
+        let uploads = list_local_pitch_uploads(input.to_str().unwrap(), stems.to_str().unwrap());
+        assert_eq!(uploads.len(), 2);
+
+        let tema = uploads
+            .iter()
+            .find(|upload| upload.name == "tema.wav")
+            .expect("subida");
+        assert_eq!(tema.subgroups.len(), 1);
+        assert_eq!(tema.subgroups[0].pitch, -1);
+
+        let grupo = uploads
+            .iter()
+            .find(|upload| upload.name == "grupo")
+            .expect("grupo con pitch");
+        assert_eq!(grupo.subgroups[0].pitch, 3);
+        assert!(PathBuf::from(&grupo.path).is_absolute());
+
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn deletes_pitch_uploads_subgroups_and_stems() {
+        let base = temp_dir("pitch-delete");
+        let input = base.join("input_rubberband");
+        let stems = base.join("stems");
+        touch(&input.join("tema.wav"), b"a");
+        touch(
+            &stems
+                .join("cancion")
+                .join("cancion_pitch+1")
+                .join("vocals.wav"),
+            b"a",
+        );
+        touch(
+            &stems
+                .join("cancion")
+                .join("cancion_pitch+2")
+                .join("vocals.wav"),
+            b"a",
+        );
+
+        delete_local_pitch_upload(input.to_str().unwrap(), "tema.wav").expect("borra subida");
+        assert!(!input.join("tema.wav").exists());
+        assert!(delete_local_pitch_upload(input.to_str().unwrap(), "tema.wav").is_err());
+
+        delete_local_pitch_stem(stems.to_str().unwrap(), "cancion", 1, "vocals.wav")
+            .expect("borra stem");
+        assert!(!stems
+            .join("cancion")
+            .join("cancion_pitch+1")
+            .join("vocals.wav")
+            .exists());
+
+        delete_local_pitch_subgroup(stems.to_str().unwrap(), "cancion", 2).expect("borra subgrupo");
+        assert!(!stems.join("cancion").join("cancion_pitch+2").exists());
+
+        assert!(
+            delete_local_pitch_stem(stems.to_str().unwrap(), "cancion", 2, "vocals.wav").is_err()
+        );
+        assert!(
+            delete_local_pitch_stem(stems.to_str().unwrap(), "cancion", 1, "../fuera.wav").is_err()
+        );
+
+        fs::remove_dir_all(&base).ok();
+    }
+
+    fn write_sine_wav(path: &PathBuf, sample_rate: u32, frames: usize) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("crea padres");
+        }
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut writer = hound::WavWriter::create(path, spec).expect("crea wav");
+        for frame in 0..frames {
+            let value = ((frame as f32 / sample_rate as f32) * 440.0 * std::f32::consts::TAU).sin();
+            writer.write_sample(value).expect("muestra L");
+            writer.write_sample(value).expect("muestra R");
+        }
+        writer.finalize().expect("cierra wav");
+    }
+
+    #[test]
+    fn pitch_local_file_shift_writes_an_audio_wav() {
+        let base = temp_dir("pitch-shift");
+        let input = base.join("input_rubberband");
+        fs::create_dir_all(&input).unwrap();
+
+        let sample_rate = 44_100;
+        write_sine_wav(&input.join("tema.wav"), sample_rate, 44_100 / 2);
+
+        let output = pitch_local_file(input.to_str().unwrap(), "tema.wav", 2).expect("pitch");
+        let output_path = PathBuf::from(&output);
+        assert!(output_path.is_file());
+        assert!(output.contains("tema_pitch+2"));
+
+        let mut reader = hound::WavReader::open(&output_path).expect("lee wav");
+        assert_eq!(reader.spec().sample_rate, sample_rate);
+        let energy: f32 = reader
+            .samples::<f32>()
+            .filter_map(Result::ok)
+            .map(|sample| sample * sample)
+            .sum();
+        assert!(energy > 0.0, "el WAV de salida debe tener señal");
+
+        fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn pitch_local_group_writes_subgroup_and_copies_drums() {
+        let base = temp_dir("pitch-group");
+        let stems = base.join("stems");
+        let song = stems.join("cancion");
+        write_sine_wav(&song.join("vocals.wav"), 44_100, 44_100 / 2);
+        write_sine_wav(&song.join("drums.wav"), 44_100, 44_100 / 2);
+
+        let written = pitch_local_group(stems.to_str().unwrap(), "cancion", 1).expect("pitch");
+        assert_eq!(written.len(), 2);
+        let out_dir = song.join("cancion_pitch+1");
+        assert!(out_dir.join("vocals_pitch+1.wav").is_file());
+        assert!(out_dir.join("drums.wav").is_file());
+
+        let subgroups = list_local_pitch_subgroups(stems.to_str().unwrap(), "cancion");
+        assert_eq!(subgroups.len(), 1);
+        assert_eq!(subgroups[0].pitch, 1);
+        assert_eq!(subgroups[0].files.len(), 2);
 
         fs::remove_dir_all(&base).ok();
     }

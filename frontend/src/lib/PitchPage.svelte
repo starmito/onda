@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { uploadPitchAudio, pitchInputDownloadUrl, pitchDownloadUrl, deletePitchUpload, pitchStems, pitchFile, downloadUrl, deleteStem as deleteStemApi, getPitchSubgroups, deletePitchSubgroup, deletePitchStem, getPitchUploads, deleteSong } from './api';
-  import { getApiBase } from './runtimeConfig';
+  import { convertFileSrc, getApiBase, isTauri } from './runtimeConfig';
   import type { ResultStem } from './types';
   import { detectStemType, stemIcon } from './types';
   import { icon, IconUpload, IconSkipBack, IconSkipForward, IconFolder, IconPlay, IconPause, IconSquare, IconDownload, IconTrash, IconHourglass, IconMusic, IconTriangleAlert } from './icons';
@@ -465,13 +465,6 @@
     try {
       const uploads = await getPitchUploads();
       for (const u of uploads) {
-        const existing = playerState.uploadPlayers.find(up => up.name === u.name);
-        if (!existing) {
-          const id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}-${u.name}`;
-          const p = newUploadPlayer(id, u.name);
-          p.status = 'ready';
-          playerState.uploadPlayers = [...playerState.uploadPlayers, p];
-        }
         const mapped: Subgroup[] = (u.subgroups || []).map(s => ({
           pitch: s.pitch,
           stems: s.files.map((f: any) => ({
@@ -480,6 +473,19 @@
             stemType: detectStemType(f.name, u.name),
           })),
         }));
+        const looksLikeAudio = /\.(wav|flac|mp3|ogg|m4a|aiff)$/i.test(u.name);
+        if (!looksLikeAudio) {
+          // Grupo de stems con subcarpetas de tono: refresca sus subgrupos.
+          playerState.pitchSubgroups = { ...playerState.pitchSubgroups, [u.name]: mapped };
+          continue;
+        }
+        const existing = playerState.uploadPlayers.find(up => up.name === u.name);
+        if (!existing) {
+          const id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}-${u.name}`;
+          const p = newUploadPlayer(id, u.name);
+          p.status = 'ready';
+          playerState.uploadPlayers = [...playerState.uploadPlayers, p];
+        }
         playerState.uploadSubgroups = { ...playerState.uploadSubgroups, [u.name]: mapped };
       }
     } catch (err) {
@@ -1641,7 +1647,7 @@
   <!-- ═══════ Dropzone ═══════ -->
   <section class="pitch-dropzone-section">
     <h3 class="section-title">Subir audio para cambio de tono</h3>
-    <p class="section-desc">Los archivos se suben al backend y se guardan en la carpeta input_rubberband dentro de la raíz de datos configurada</p>
+    <p class="section-desc">Los archivos se guardan en la carpeta local «Subidas de tono» (input_rubberband) configurada en Ajustes → Almacenamiento</p>
     <div class="pitch-dropzone"
       ondragover={handleDragOver}
       ondrop={handleDropEvent}
@@ -1738,7 +1744,7 @@
                             <span class="stem-emoji">{@html icon(stemIcon(sstem.stemType))}</span>
                             <span class="stem-name" title={sstem.name}>{formatPitchStemName(sstem.name)}</span>
                             <div class="stem-actions">
-                              <a class="song-btn export-btn" href={`${getApiBase()}${encodeURI(sstem.path)}`} download={sstem.name} title="Descargar">{@html IconDownload}</a>
+                              <a class="song-btn export-btn" href={isTauri() ? convertFileSrc(sstem.path) : `${getApiBase()}${encodeURI(sstem.path)}`} download={sstem.name} title="Descargar">{@html IconDownload}</a>
                             </div>
                           </div>
                         {/each}

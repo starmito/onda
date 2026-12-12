@@ -25,6 +25,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 audioadapter-buffers = "2"
 reqwest = { version = "0.13", default-features = false }
+ssstretch = "0.1.0"
+hound = "3.5.1"
 
 [profile.release]
 codegen-units = 1
@@ -32,6 +34,3 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
-
-[dev-dependencies]
-hound = "3.5.1"

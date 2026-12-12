@@ -9,6 +9,7 @@ const STORAGE = {
   root_dir: '/home/onda/Onda',
   input_dir: '/home/onda/Onda/input',
   stems_dir: '/home/onda/Onda/stems',
+  input_rubberband_dir: '/home/onda/Onda/input_rubberband',
   projects_dir: '/home/onda/Onda/projects',
   exports_dir: '/home/onda/Onda/exports',
   cache_dir: '/home/onda/Onda/cache',
@@ -75,7 +76,7 @@ afterEach(() => {
 });
 
 describe('StoragePanel', () => {
-  it('muestra las 8 carpetas locales con su ruta', async () => {
+  it('muestra las 9 carpetas locales con su ruta', async () => {
     stubTauri();
     const app = render();
     await flush();
@@ -85,6 +86,7 @@ describe('StoragePanel', () => {
       'Carpeta raíz',
       'Entradas',
       'Resultados / stems',
+      'Subidas de tono',
       'Proyectos',
       'Exportaciones',
       'Caché',

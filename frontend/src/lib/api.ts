@@ -235,11 +235,32 @@ export function downloadUrl(song: string, file: string): string {
   return `${getApiBase()}/api/files/${encodeURIComponent(song)}/${encodeURIComponent(file)}`;
 }
 
+function pitchDirName(song: string, pitch: number): string {
+  const base = baseFileName(song);
+  return `${base}_pitch${pitch > 0 ? '+' : ''}${pitch}`;
+}
+
 export function pitchInputDownloadUrl(filename: string): string {
+  if (isTauri()) {
+    const storage = getLocalStorageCached();
+    if (storage) {
+      return convertFileSrc(joinLocalPath(storage.input_rubberband_dir, baseFileName(filename)));
+    }
+    return '';
+  }
   return `${getApiBase()}/input_rubberband/${encodeURIComponent(filename)}`;
 }
 
 export function pitchDownloadUrl(song: string, pitch: number, file: string): string {
+  if (isTauri()) {
+    const storage = getLocalStorageCached();
+    if (storage) {
+      return convertFileSrc(
+        joinLocalPath(storage.stems_dir, song, pitchDirName(song, pitch), baseFileName(file)),
+      );
+    }
+    return '';
+  }
   const pitchStr = pitch > 0 ? '+' + pitch : String(pitch);
   return `${getApiBase()}/api/pitch/files/${encodeURIComponent(song)}/${encodeURIComponent(pitchStr)}/${encodeURIComponent(file)}`;
 }
@@ -325,6 +346,17 @@ export async function downloadResultsToLocal(song: string): Promise<string[]> {
 }
 
 export async function uploadPitchAudio(file: File): Promise<UploadResponse> {
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    const name = baseFileName(file.name);
+    if (!isAudioFileName(name)) {
+      throw new Error('El fichero no tiene una extensión de audio válida');
+    }
+    const target = joinLocalPath(storage.input_rubberband_dir, name);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await writeLocalFileBytes(target, bytes);
+    return { path: target };
+  }
   try {
     const formData = new FormData();
     formData.append('file', file);
@@ -433,6 +465,14 @@ export async function getStatus(): Promise<StatusResponse> {
 }
 
 export async function deleteSong(song: string): Promise<void> {
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    await invokeTauri<void>('delete_local_group', {
+      stemsDir: storage.stems_dir,
+      group: song,
+    });
+    return;
+  }
   const res = await fetch(`${getApiBase()}/api/files/${encodeURIComponent(song)}`, {
     method: 'DELETE',
   });
@@ -442,6 +482,15 @@ export async function deleteSong(song: string): Promise<void> {
 }
 
 export async function deleteStem(song: string, name: string): Promise<void> {
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    await invokeTauri<void>('delete_local_stem', {
+      stemsDir: storage.stems_dir,
+      song,
+      file: baseFileName(name),
+    });
+    return;
+  }
   const res = await fetch(
     `${getApiBase()}/api/delete?file=${encodeURIComponent(song + '/' + name)}`,
     { method: 'DELETE' },
@@ -852,6 +901,14 @@ export async function deleteInput(name: string): Promise<void> {
 }
 
 export async function deletePitchUpload(name: string): Promise<void> {
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    await invokeTauri<void>('delete_local_pitch_upload', {
+      inputRubberbandDir: storage.input_rubberband_dir,
+      name: baseFileName(name),
+    });
+    return;
+  }
   const res = await fetch(`${getApiBase()}/api/uploads/pitch/${encodeURIComponent(name)}`, {
     method: 'DELETE',
   });
@@ -1078,6 +1135,19 @@ export interface PitchResponse {
 }
 
 export async function pitchStems(song: string, pitch: number): Promise<PitchResponse> {
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    const paths = await invokeTauri<string[]>('pitch_local_group', {
+      stemsDir: storage.stems_dir,
+      song,
+      pitch,
+    });
+    return {
+      song,
+      pitch,
+      files: paths.map((path) => ({ name: baseFileName(path), path })),
+    };
+  }
   const res = await fetch(`${getApiBase()}/api/pitch`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1088,6 +1158,20 @@ export async function pitchStems(song: string, pitch: number): Promise<PitchResp
 }
 
 export async function pitchFile(file: string, pitch: number): Promise<PitchResponse> {
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    const path = await invokeTauri<string>('pitch_local_file', {
+      inputRubberbandDir: storage.input_rubberband_dir,
+      file: baseFileName(file),
+      pitch,
+    });
+    const name = baseFileName(path);
+    return {
+      song: baseFileName(file).replace(/\.[^.]+$/, ''),
+      pitch,
+      files: [{ name, path }],
+    };
+  }
   const res = await fetch(`${getApiBase()}/api/pitch/file`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1104,9 +1188,13 @@ export interface PitchUpload {
 }
 
 export async function getPitchUploads(): Promise<PitchUpload[]> {
-  // Pendiente: migrar el listado de pitch al disco local. En la app nativa no
-  // se lista el servidor (solo se usa para inferencia).
-  if (isTauri()) return [];
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    return invokeTauri<PitchUpload[]>('list_local_pitch_uploads', {
+      inputRubberbandDir: storage.input_rubberband_dir,
+      stemsDir: storage.stems_dir,
+    });
+  }
   const res = await fetch(`${getApiBase()}/api/uploads/pitch`);
   if (!res.ok) return [];
   return res.json();
@@ -1118,14 +1206,28 @@ export interface PitchSubgroup {
 }
 
 export async function getPitchSubgroups(song: string, signal?: AbortSignal): Promise<PitchSubgroup[]> {
-  // Pendiente: migrar los subgrupos de pitch al disco local.
-  if (isTauri()) return [];
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    return invokeTauri<PitchSubgroup[]>('list_local_pitch_subgroups', {
+      stemsDir: storage.stems_dir,
+      song,
+    });
+  }
   const res = await fetch(`${getApiBase()}/api/pitch/${encodeURIComponent(song)}`, { signal });
   if (!res.ok) return [];
   return res.json();
 }
 
 export async function deletePitchSubgroup(song: string, pitch: number): Promise<void> {
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    await invokeTauri<void>('delete_local_pitch_subgroup', {
+      stemsDir: storage.stems_dir,
+      song,
+      pitch,
+    });
+    return;
+  }
   const pitchStr = pitch > 0 ? '+' + pitch : String(pitch);
   const res = await fetch(`${getApiBase()}/api/pitch/${encodeURIComponent(song)}/${encodeURIComponent(pitchStr)}`, {
     method: 'DELETE',
@@ -1134,6 +1236,16 @@ export async function deletePitchSubgroup(song: string, pitch: number): Promise<
 }
 
 export async function deletePitchStem(song: string, pitch: number, fileName: string): Promise<void> {
+  if (isTauri()) {
+    const storage = await requireLocalStorage();
+    await invokeTauri<void>('delete_local_pitch_stem', {
+      stemsDir: storage.stems_dir,
+      song,
+      pitch,
+      file: baseFileName(fileName),
+    });
+    return;
+  }
   const pitchStr = pitch > 0 ? '+' + pitch : String(pitch);
   const res = await fetch(`${getApiBase()}/api/pitch/${encodeURIComponent(song)}/${encodeURIComponent(pitchStr)}/${encodeURIComponent(fileName)}`, {
     method: 'DELETE',

@@ -21,6 +21,7 @@ export interface LocalStorage {
   root_dir: string;
   input_dir: string;
   stems_dir: string;
+  input_rubberband_dir: string;
   projects_dir: string;
   exports_dir: string;
   cache_dir: string;
