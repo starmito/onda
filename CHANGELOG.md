@@ -6,6 +6,10 @@
 
 <!-- Escribe aquí, en cristiano, lo que verá el usuario en el aviso. -->
 
+### Añadido
+
+- editor: Editor multipista «Editar Audio» (F1) <!-- c:595c0c2 -->
+
 ### Corregido
 
 - tools: Al congelar, [Unreleased] queda antes de la version <!-- c:b00e804 -->
