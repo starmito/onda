@@ -24,13 +24,23 @@
   let stopping = $state(false);
   let restarting = $state(false);
 
+  function formatGB(mb: number): string {
+    return (mb / 1024).toFixed(1).replace('.', ',');
+  }
+
   onMount(() => {
     fetch(`${API_BASE}/api/health`)
       .then(r => r.json())
       .then(d => {
         // Hero shows the frontend's own build-time version; service rows show backend-reported versions.
         const gpuDetail = d.gpu?.detail || '';
-        const gpuName = gpuDetail.split(',')[0] || '—';
+        const gpuName = (typeof d.gpu?.name === 'string' ? d.gpu.name.trim() : '') || gpuDetail.split(',')[0] || '—';
+        const gpuTotalMb = d.gpu?.total_mb;
+        const gpuFreeMb = d.gpu?.free_mb;
+        const gpuVersion =
+          typeof gpuTotalMb === 'number' && typeof gpuFreeMb === 'number' && gpuTotalMb > 0
+            ? `${gpuName} · ${formatGB(gpuTotalMb)} GB · ${formatGB(gpuFreeMb)} GB libres`
+            : gpuName;
         const diskDetail = d.disk?.detail || '?';
         const runtime = d.gpu?.type === 'cuda' ? 'CUDA (NVIDIA)' : d.gpu?.ok ? 'CUDA (NVIDIA)' : 'CPU';
         
@@ -42,7 +52,7 @@
           if (s.name === 'Pipeline') 
             return { ...s, version: d.pipeline?.version || '', status: d.pipeline?.ok ? 'ok' : 'error' };
           if (s.name === 'GPU') 
-            return { ...s, version: gpuName, status: d.gpu?.ok ? 'ok' : 'error' };
+            return { ...s, version: gpuVersion, status: d.gpu?.ok ? 'ok' : 'error' };
           if (s.name === 'Disco') 
             return { ...s, version: diskDetail, status: d.disk?.ok ? 'ok' : 'error' };
           if (s.name === 'Runtime') 

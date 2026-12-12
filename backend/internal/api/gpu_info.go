@@ -287,29 +287,38 @@ func checkVramHeadroom(freeMB, totalMB int, modelName, stepType, device string, 
 	return false, required, reason, ""
 }
 
-// parseNvidiaSmiMemory parses the CSV output of nvidia-smi for
-// memory.total,memory.used,memory.free and returns the three values in MiB.
-// It tolerates surrounding whitespace and the "nounits" suffix.
-func parseNvidiaSmiMemory(out string) (int, int, int, error) {
-	out = strings.TrimSpace(out)
-	// Some nvidia-smi versions emit a trailing line such as "[Not Supported]"
-	// or an empty line. Use only the first non-empty line.
-	lines := strings.Split(out, "\n")
-	var line string
-	for _, l := range lines {
-		l = strings.TrimSpace(l)
-		if l != "" {
-			line = l
-			break
+// nvidiaSmiFirstLine returns the first non-empty line of nvidia-smi output.
+// Some versions emit trailing lines such as "[Not Supported]" or an empty line.
+func nvidiaSmiFirstLine(out string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			return l
 		}
 	}
+	return ""
+}
+
+// parseNvidiaSmiOutput parses the CSV output of nvidia-smi. It accepts both the
+// named format (name,memory.total,memory.used,memory.free,...) and the legacy
+// numeric-only format (memory.total,memory.used,memory.free,...). The name is
+// only present when at least six fields are emitted, which keeps the legacy
+// five-field output unambiguous. It tolerates surrounding whitespace and the
+// " MiB" / " MB" unit suffixes.
+func parseNvidiaSmiOutput(out string) (string, int, int, int, error) {
+	line := nvidiaSmiFirstLine(out)
 	if line == "" {
-		return 0, 0, 0, fmt.Errorf("empty nvidia-smi output")
+		return "", 0, 0, 0, fmt.Errorf("empty nvidia-smi output")
 	}
 
 	parts := strings.Split(line, ",")
-	if len(parts) < 3 {
-		return 0, 0, 0, fmt.Errorf("unexpected nvidia-smi format: %q", line)
+	offset := 0
+	name := ""
+	if len(parts) >= 6 {
+		name = strings.TrimSpace(parts[0])
+		offset = 1
+	}
+	if len(parts) < offset+3 {
+		return "", 0, 0, 0, fmt.Errorf("unexpected nvidia-smi format: %q", line)
 	}
 
 	parse := func(s string) (int, error) {
@@ -321,20 +330,27 @@ func parseNvidiaSmiMemory(out string) (int, int, int, error) {
 		return strconv.Atoi(s)
 	}
 
-	total, err := parse(parts[0])
+	total, err := parse(parts[offset])
 	if err != nil {
-		return 0, 0, 0, fmt.Errorf("failed to parse total memory: %w", err)
+		return "", 0, 0, 0, fmt.Errorf("failed to parse total memory: %w", err)
 	}
-	used, err := parse(parts[1])
+	used, err := parse(parts[offset+1])
 	if err != nil {
-		return 0, 0, 0, fmt.Errorf("failed to parse used memory: %w", err)
+		return "", 0, 0, 0, fmt.Errorf("failed to parse used memory: %w", err)
 	}
-	free, err := parse(parts[2])
+	free, err := parse(parts[offset+2])
 	if err != nil {
-		return 0, 0, 0, fmt.Errorf("failed to parse free memory: %w", err)
+		return "", 0, 0, 0, fmt.Errorf("failed to parse free memory: %w", err)
 	}
 
-	return total, used, free, nil
+	return name, total, used, free, nil
+}
+
+// parseNvidiaSmiMemory is the memory-only view of parseNvidiaSmiOutput, kept
+// for callers that do not care about the device name.
+func parseNvidiaSmiMemory(out string) (int, int, int, error) {
+	_, total, used, free, err := parseNvidiaSmiOutput(out)
+	return total, used, free, err
 }
 
 // getGPUInfoNvidiaSmi queries GPU details via nvidia-smi. It returns real VRAM
@@ -345,7 +361,7 @@ func getGPUInfoNvidiaSmi() GPUInfoResponse {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "nvidia-smi",
-		"--query-gpu=memory.total,memory.used,memory.free,utilization.gpu,temperature.gpu",
+		"--query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu,temperature.gpu",
 		"--format=csv,noheader,nounits")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -358,7 +374,7 @@ func getGPUInfoNvidiaSmi() GPUInfoResponse {
 		}
 	}
 
-	total, used, free, err := parseNvidiaSmiMemory(string(out))
+	name, total, used, free, err := parseNvidiaSmiOutput(string(out))
 	if err != nil {
 		return GPUInfoResponse{
 			OK:      false,
@@ -366,24 +382,32 @@ func getGPUInfoNvidiaSmi() GPUInfoResponse {
 			Runtime: "nvidia-smi",
 		}
 	}
+	// Never report the tool name as the device model.
+	if name == "" {
+		name = "GPU"
+	}
 
 	// The remaining fields are optional and may be "[Not Supported]".
 	utilization := 0
 	temperature := 0
-	parts := strings.Split(strings.TrimSpace(string(out)), ",")
-	if len(parts) >= 4 {
-		if v, pErr := strconv.Atoi(strings.TrimSpace(parts[3])); pErr == nil {
+	parts := strings.Split(nvidiaSmiFirstLine(string(out)), ",")
+	offset := 0
+	if len(parts) >= 6 {
+		offset = 1
+	}
+	if len(parts) >= offset+4 {
+		if v, pErr := strconv.Atoi(strings.TrimSpace(parts[offset+3])); pErr == nil {
 			utilization = v
 		}
 	}
-	if len(parts) >= 5 {
-		if v, pErr := strconv.Atoi(strings.TrimSpace(parts[4])); pErr == nil {
+	if len(parts) >= offset+5 {
+		if v, pErr := strconv.Atoi(strings.TrimSpace(parts[offset+4])); pErr == nil {
 			temperature = v
 		}
 	}
 
 	return GPUInfoResponse{
-		Name:              "nvidia-smi",
+		Name:              name,
 		Runtime:           "nvidia-smi",
 		OK:                true,
 		VRAMTotalMB:       total,

@@ -553,6 +553,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"type":            gpuType,
 	}
 	if gpuDevice.OK {
+		gpuObj["name"] = gpuDevice.Name
 		gpuObj["detail"] = fmt.Sprintf("%s, %d MiB used, %d MiB free, %d MiB total",
 			gpuDevice.Name, gpuDevice.VRAMUsedMB, gpuDevice.VRAMFreeMB, gpuDevice.VRAMTotalMB)
 		gpuObj["total_mb"] = gpuDevice.VRAMTotalMB
