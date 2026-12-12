@@ -1,3 +1,5 @@
+mod audio;
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
@@ -93,7 +95,19 @@ fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![load_settings, save_settings])
+        .plugin(tauri_plugin_dialog::init())
+        .manage(audio::engine::AudioEngine::new())
+        .invoke_handler(tauri::generate_handler![
+            load_settings,
+            save_settings,
+            audio::commands::open_audio_dialog,
+            audio::commands::load_track,
+            audio::commands::play,
+            audio::commands::pause,
+            audio::commands::stop,
+            audio::commands::seek,
+            audio::commands::transport_state,
+        ])
         .run(tauri::generate_context!())
         .expect("error al arrancar Onda");
 }

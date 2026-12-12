@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Permisos por defecto de la aplicación Onda",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:default"]
 }
