@@ -8,6 +8,8 @@
 
 ### Añadido
 
+- ui: Mesa de mezclas e importación de grupos en la pestaña DAW <!-- c:fe37b0d -->
+- audio: Mezclador N pistas e importación de grupos de stems <!-- c:29086a7 -->
 - ui: Transporte DAW nativo con progreso y atajos <!-- c:7ab73c5 -->
 - audio: Motor nativo cpal+symphonia con transporte <!-- c:24b6248 -->
 - ui: Componente Select propio y migracion de desplegables <!-- c:9fdec7a -->
