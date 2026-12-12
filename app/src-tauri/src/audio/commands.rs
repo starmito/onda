@@ -1,12 +1,11 @@
 //! Comandos IPC que expone el motor de audio a la UI.
 
-use tauri::Manager;
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 
 use super::decoder;
 use super::engine::{AudioEngine, ImportResult, Levels, TrackInfo, TransportState, MAX_TRACKS};
-use super::stems::{self, StemGroups};
+use super::stems::{self, StemGroup};
 
 /// Abre el diálogo nativo para elegir un WAV, FLAC o MP3.
 #[tauri::command]
@@ -18,6 +17,16 @@ pub async fn open_audio_dialog(app: tauri::AppHandle) -> Option<String> {
         .blocking_pick_file();
 
     file.and_then(|path| path.into_path().ok())
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+/// Abre el diálogo nativo para elegir la carpeta local de stems.
+#[tauri::command]
+pub async fn open_stems_dir_dialog(app: tauri::AppHandle) -> Option<String> {
+    let folder = app.dialog().file().blocking_pick_folder();
+
+    folder
+        .and_then(|path| path.into_path().ok())
         .map(|path| path.to_string_lossy().into_owned())
 }
 
@@ -57,32 +66,24 @@ pub fn transport_state(engine: State<'_, AudioEngine>) -> TransportState {
     engine.transport()
 }
 
-/// Lista los grupos de stems generados por Onda.
+/// Lista las carpetas locales (grupos y subgrupos) con ficheros de audio.
+///
+/// No hace ninguna petición de red: el DAW es 100 % local.
 #[tauri::command]
-pub async fn list_stem_groups(base_url: String, token: String) -> Result<StemGroups, String> {
-    stems::list_stem_groups(&base_url, &token).await
+pub fn list_local_stem_groups(stems_dir: String) -> Result<Vec<StemGroup>, String> {
+    stems::list_local_stem_groups(&stems_dir)
 }
 
-/// Descarga y añade un grupo completo de stems al mezclador.
+/// Lee un grupo de stems del disco y lo añade al mezclador.
+///
+/// No hace ninguna petición de red: el DAW es 100 % local.
 #[tauri::command]
-pub async fn import_stem_group(
-    app: tauri::AppHandle,
+pub fn import_local_stem_group(
     engine: State<'_, AudioEngine>,
-    base_url: String,
-    token: String,
+    stems_dir: String,
     group: String,
-    files: Vec<String>,
 ) -> Result<ImportResult, String> {
-    if files.is_empty() {
-        return Err("El grupo seleccionado no tiene ficheros".to_string());
-    }
-
-    let app_data_dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|err| format!("No se pudo resolver el directorio de datos: {err}"))?;
-
-    let paths = stems::download_group(&app_data_dir, &base_url, &token, &group, &files).await?;
+    let paths = stems::local_group_files(&stems_dir, &group)?;
 
     let target_rate = engine.ensure_stream().ok().map(|(rate, _)| rate);
 
@@ -96,11 +97,11 @@ pub async fn import_stem_group(
     engine.clear_tracks();
     let tracks = engine.add_decoded(decoded);
 
-    let warning = if files.len() > MAX_TRACKS {
+    let warning = if paths.len() > MAX_TRACKS {
         Some(format!(
             "Se importaron {} de {} stems (máximo {} por grupo).",
             tracks.len(),
-            files.len(),
+            paths.len(),
             MAX_TRACKS
         ))
     } else {

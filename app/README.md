@@ -88,12 +88,19 @@ librería del ejecutable.
 | --------------- | ---------------------------------------------- | ----------------------------------- |
 | `load_settings` | `(app) -> Settings`                            | Lee los ajustes; si no existen, usa los valores por defecto. |
 | `save_settings` | `(app, settings: Settings) -> Result<(), String>` | Persiste los ajustes en disco.   |
+| `load_stems_dir` | `(app) -> String`                            | Carpeta local de stems del DAW.     |
+| `save_stems_dir` | `(app, stems_dir) -> Result<(), String>`    | Persiste la carpeta local de stems. |
 | `open_audio_dialog` | `(app) -> Option<String>`                 | Diálogo nativo de WAV/FLAC/MP3.     |
+| `open_stems_dir_dialog` | `(app) -> Option<String>`             | Diálogo nativo de carpetas.         |
 | `load_track` | `(engine, path) -> Result<TrackInfo, String>` | Decodifica y prepara la pista.      |
+| `list_local_stem_groups` | `(stems_dir) -> Result<Vec<StemGroup>, String>` | Lista carpetas locales con audio (sin red). |
+| `import_local_stem_group` | `(engine, stems_dir, group) -> Result<ImportResult, String>` | Lee un grupo del disco y lo mezcla (sin red). |
 | `play` / `pause` / `stop` | `(engine) -> Result<(), String>` / `()` | Control del transporte.        |
 | `seek` | `(engine, seconds: f64)`                    | Salto de posición, clampeado.       |
 | `transport_state` | `(engine) -> TransportState`            | Estado, posición y duración.        |
 
-`Settings { server_url: String, server_token: String, mode: String }`,
-con valores por defecto `server_url = "http://192.168.1.87:3000"`,
-`server_token = ""`, `mode = "server"`.
+`Settings { server_url: String, server_token: String, mode: String, stems_dir: String }`,
+con valores por defecto `server_url = "http://127.0.0.1:3000"` (banco `:3001` en
+desarrollo), `server_token = ""`, `mode = "server"` y
+`stems_dir = "~/Onda/stems"`. El DAW solo usa `stems_dir`; nunca habla con el
+servidor.

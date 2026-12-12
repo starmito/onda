@@ -1,297 +1,274 @@
-//! Listado e importación de grupos de stems generados por Onda.
+//! Listado e importación de grupos de stems **locales**.
 //!
-//! Habla con la API del servidor (`/api/daw/stems` y la descarga de ficheros)
-//! y deja los ficheros en `app_data_dir()/imports/<grupo>/`. La decodificación
-//! y el alta de pistas vive en el motor; aquí solo se hace la parte de red.
+//! El DAW es 100 % local: no habla con la API del servidor. Un grupo es una
+//! carpeta dentro de `stems_dir` que contiene al menos un fichero de audio; su
+//! nombre es la ruta relativa a `stems_dir` y los subgrupos anidados aparecen
+//! como grupos propios (`canción`, `canción/+1`, ...).
+//!
+//! Aquí no hay HTTP ni URLs: solo el sistema de archivos.
 
-use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
-/// Grupos de stems listos para importar.
-///
-/// - `output`: grupo (canción) → ficheros de stems.
-/// - `pitch`: subgrupo de tono → ficheros (clave tipo `canción (pitch +1)`).
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct StemGroups {
-    pub output: BTreeMap<String, Vec<String>>,
-    pub pitch: BTreeMap<String, Vec<String>>,
+/// Extensiones que se consideran stems de audio.
+pub const AUDIO_EXTENSIONS: &[&str] = &["wav", "flac", "mp3", "ogg", "m4a", "aiff"];
+
+/// Un grupo de stems listo para importar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StemGroup {
+    /// Ruta relativa a `stems_dir`, con separador `/`.
+    pub name: String,
+    /// Nombres de fichero de audio del grupo, ordenados.
+    pub files: Vec<String>,
 }
 
-fn client() -> reqwest::Client {
-    reqwest::Client::new()
+fn is_audio_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .map(|extension| {
+            AUDIO_EXTENSIONS
+                .iter()
+                .any(|allowed| extension.eq_ignore_ascii_case(allowed))
+        })
+        .unwrap_or(false)
 }
 
-fn with_auth(builder: reqwest::RequestBuilder, token: &str) -> reqwest::RequestBuilder {
-    if token.is_empty() {
-        builder
+/// Nombre relativo a `base` con separador `/`; `None` para la propia raíz.
+fn relative_name(base: &Path, dir: &Path) -> Option<String> {
+    let relative = dir.strip_prefix(base).ok()?;
+    let parts: Vec<String> = relative
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    if parts.is_empty() {
+        None
     } else {
-        builder.header("Authorization", format!("Bearer {token}"))
+        Some(parts.join("/"))
     }
 }
 
-fn encode_segment(segment: &str) -> String {
-    let mut out = String::with_capacity(segment.len());
-    for byte in segment.bytes() {
-        let keep = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
-        if keep {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
-fn normalize_base(base_url: &str) -> String {
-    base_url.trim_end_matches('/').to_string()
-}
-
-fn collect_files(value: &Value, into: &mut BTreeMap<String, Vec<String>>) {
-    let Some(object) = value.as_object() else {
+fn collect_groups(base: &Path, dir: &Path, out: &mut Vec<StemGroup>) {
+    let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    for (group, files) in object {
-        let Some(list) = files.as_array() else {
+
+    let mut subdirs = Vec::new();
+    let mut files = Vec::new();
+
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
             continue;
         };
-        let names: Vec<String> = list
-            .iter()
-            .filter_map(|item| item.as_str().map(|s| s.to_string()))
-            .collect();
-        if !names.is_empty() {
-            into.insert(group.clone(), names);
+        // No seguimos enlaces simbólicos: evita ciclos y rutas fuera de base.
+        if file_type.is_symlink() {
+            continue;
         }
+        let path = entry.path();
+        if file_type.is_dir() {
+            subdirs.push(path);
+        } else if file_type.is_file() && is_audio_file(&path) {
+            if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+                files.push(name.to_string());
+            }
+        }
+    }
+
+    if !files.is_empty() {
+        if let Some(name) = relative_name(base, dir) {
+            files.sort();
+            out.push(StemGroup { name, files });
+        }
+    }
+
+    subdirs.sort();
+    for subdir in subdirs {
+        collect_groups(base, &subdir, out);
     }
 }
 
-/// Convierte el JSON del backend en grupos normalizados.
+/// Escanea `stems_dir` y devuelve las carpetas que contienen audio.
 ///
-/// El backend devuelve `output` como objeto y `pitch` como lista de entradas
-/// (`song`, `pitch`, `stem`). Se aceptan también `pitch` como objeto para no
-/// romper si el contrato cambia a la forma «nombre → ficheros».
-fn parse_groups(value: &Value) -> StemGroups {
-    let mut groups = StemGroups::default();
-
-    if let Some(output) = value.get("output") {
-        collect_files(output, &mut groups.output);
+/// Si la carpeta no existe o está vacía devuelve una lista vacía: no es un
+/// error, la UI lo muestra como un aviso suave.
+pub fn list_local_stem_groups(stems_dir: &str) -> Result<Vec<StemGroup>, String> {
+    let trimmed = stems_dir.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let base = Path::new(trimmed);
+    if !base.is_dir() {
+        return Ok(Vec::new());
     }
 
-    match value.get("pitch") {
-        Some(Value::Object(_)) => {
-            if let Some(pitch) = value.get("pitch") {
-                collect_files(pitch, &mut groups.pitch);
-            }
-        }
-        Some(Value::Array(entries)) => {
-            for entry in entries {
-                let song = entry.get("song").and_then(|v| v.as_str());
-                let pitch = entry.get("pitch").and_then(|v| v.as_str());
-                let stem = entry.get("stem").and_then(|v| v.as_str());
-                if let (Some(song), Some(pitch), Some(stem)) = (song, pitch, stem) {
-                    let key = format!("{song} (pitch {pitch})");
-                    groups.pitch.entry(key).or_default().push(stem.to_string());
-                }
-            }
-            for files in groups.pitch.values_mut() {
-                files.sort();
-                files.dedup();
-            }
-        }
-        _ => {}
-    }
-
-    groups
+    let mut groups = Vec::new();
+    collect_groups(base, base, &mut groups);
+    groups.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(groups)
 }
 
-/// Consulta `GET /api/daw/stems` y devuelve los grupos disponibles.
-pub async fn list_stem_groups(base_url: &str, token: &str) -> Result<StemGroups, String> {
-    let url = format!("{}/api/daw/stems", normalize_base(base_url));
-    let response = with_auth(client().get(&url), token)
-        .send()
-        .await
-        .map_err(|err| format!("No se pudo consultar los grupos de stems: {err}"))?;
+/// Valida que `group` sea una ruta relativa segura (sin `..`, raíz ni prefijo).
+fn relative_group(group: &str) -> Result<PathBuf, String> {
+    let mut relative = PathBuf::new();
+    for component in Path::new(group).components() {
+        match component {
+            Component::Normal(part) => relative.push(part),
+            _ => return Err("El grupo seleccionado no es una ruta válida".to_string()),
+        }
+    }
+    if relative.as_os_str().is_empty() {
+        return Err("El grupo seleccionado no es una ruta válida".to_string());
+    }
+    Ok(relative)
+}
 
-    if !response.status().is_success() {
+/// Devuelve las rutas absolutas de los ficheros de audio del grupo.
+pub fn local_group_files(stems_dir: &str, group: &str) -> Result<Vec<PathBuf>, String> {
+    let trimmed = stems_dir.trim();
+    if trimmed.is_empty() {
+        return Err("No hay una carpeta de stems configurada".to_string());
+    }
+    let base = Path::new(trimmed);
+    if !base.is_dir() {
+        return Err(format!("La carpeta de stems no existe: {}", base.display()));
+    }
+
+    let relative = relative_group(group)?;
+    let dir = base.join(relative);
+    if !dir.is_dir() {
         return Err(format!(
-            "El servidor respondió {} al listar los stems",
-            response.status()
+            "El grupo «{group}» no existe en la carpeta de stems"
         ));
     }
 
-    let body = response
-        .text()
-        .await
-        .map_err(|err| format!("Respuesta de stems no válida: {err}"))?;
-    let value: Value = serde_json::from_str(&body)
-        .map_err(|err| format!("Respuesta de stems no válida: {err}"))?;
-
-    Ok(parse_groups(&value))
-}
-
-/// Limpia el nombre del grupo para usarlo como directorio seguro.
-fn safe_dir(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '(' | ')' | '+' | '.') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let cleaned = cleaned.trim().to_string();
-    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
-        "grupo".to_string()
-    } else {
-        cleaned
-    }
-}
-
-fn file_name(file: &str) -> String {
-    Path::new(file)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("stem.wav")
-        .to_string()
-}
-
-/// Divide `canción (pitch +1)` en `("canción", "+1")`.
-fn split_pitch_group(group: &str) -> Option<(&str, &str)> {
-    let marker = " (pitch ";
-    let index = group.rfind(marker)?;
-    if !group.ends_with(')') {
-        return None;
-    }
-    let song = &group[..index];
-    let pitch = &group[index + marker.len()..group.len() - 1];
-    if song.is_empty() || pitch.is_empty() {
-        None
-    } else {
-        Some((song, pitch))
-    }
-}
-
-fn file_url(base: &str, group: &str, file: &str) -> String {
-    let encoded_file = encode_segment(file);
-    if let Some((song, pitch)) = split_pitch_group(group) {
-        format!(
-            "{base}/api/pitch/files/{}/{}/{}",
-            encode_segment(song),
-            encode_segment(pitch),
-            encoded_file
-        )
-    } else {
-        format!(
-            "{base}/api/files/{}/{}",
-            encode_segment(group),
-            encoded_file
-        )
-    }
-}
-
-/// Descarga cada fichero del grupo a `app_data_dir/imports/<grupo>/`.
-///
-/// Devuelve las rutas descargadas en el mismo orden que `files`.
-pub async fn download_group(
-    app_data_dir: &Path,
-    base_url: &str,
-    token: &str,
-    group: &str,
-    files: &[String],
-) -> Result<Vec<PathBuf>, String> {
-    if files.is_empty() {
-        return Err("El grupo seleccionado no tiene ficheros".to_string());
-    }
-
-    let base = normalize_base(base_url);
-    let dir = app_data_dir.join("imports").join(safe_dir(group));
-    fs::create_dir_all(&dir)
-        .map_err(|err| format!("No se pudo crear «{}»: {err}", dir.display()))?;
-
-    let http = client();
-    let mut paths = Vec::with_capacity(files.len());
-
-    for file in files {
-        let url = file_url(&base, group, file);
-        let response = with_auth(http.get(&url), token)
-            .send()
-            .await
-            .map_err(|err| format!("No se pudo descargar «{file}»: {err}"))?;
-
-        if !response.status().is_success() {
-            return Err(format!(
-                "El servidor respondió {} al descargar «{file}»",
-                response.status()
-            ));
+    let mut paths = Vec::new();
+    let entries =
+        fs::read_dir(&dir).map_err(|err| format!("No se pudo leer «{}»: {err}", dir.display()))?;
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        if file_type.is_file() && is_audio_file(&path) {
+            paths.push(path);
         }
-
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|err| format!("No se pudo leer «{file}»: {err}"))?;
-        let dest = dir.join(file_name(file));
-        fs::write(&dest, &bytes)
-            .map_err(|err| format!("No se pudo guardar «{}»: {err}", dest.display()))?;
-        paths.push(dest);
     }
 
+    if paths.is_empty() {
+        return Err(format!("El grupo «{group}» no contiene ficheros de audio"));
+    }
+
+    paths.sort();
     Ok(paths)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_groups, safe_dir, split_pitch_group};
-    use serde_json::json;
+    use super::{list_local_stem_groups, local_group_files, StemGroup};
+    use std::fs;
+    use std::path::PathBuf;
+
+    /// Crea un árbol temporal dentro del target de Cargo (nunca `/tmp`).
+    fn temp_stems_dir() -> PathBuf {
+        let unique = format!(
+            "onda-stems-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("reloj")
+                .as_nanos()
+        );
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("test-data")
+            .join(unique);
+        fs::create_dir_all(&base).expect("crea carpeta temporal");
+        base
+    }
+
+    fn touch(path: &PathBuf) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("crea padres");
+        }
+        fs::write(path, b"audio").expect("escribe fichero");
+    }
 
     #[test]
-    fn parses_output_and_pitch_array() {
-        let value = json!({
-            "output": {
-                "OJOS NEGROS(+1)": ["bass.wav", "drums.wav", "piano.wav"]
-            },
-            "pitch": [
-                {"song": "OJOS NEGROS(+1)", "pitch": "+2", "stem": "bass.wav"},
-                {"song": "OJOS NEGROS(+1)", "pitch": "+2", "stem": "drums.wav"}
+    fn lists_folders_with_audio_and_nested_subgroups() {
+        let base = temp_stems_dir();
+        touch(&base.join("a").join("bass.wav"));
+        touch(&base.join("a").join("drums.wav"));
+        touch(&base.join("b").join("otro.wav"));
+        touch(&base.join("c").join("notas.txt"));
+        touch(&base.join("OJOS NEGROS(+1)").join("+1").join("vocals.flac"));
+
+        let groups = list_local_stem_groups(base.to_str().unwrap()).expect("lista");
+
+        assert_eq!(
+            groups,
+            vec![
+                StemGroup {
+                    name: "OJOS NEGROS(+1)/+1".to_string(),
+                    files: vec!["vocals.flac".to_string()],
+                },
+                StemGroup {
+                    name: "a".to_string(),
+                    files: vec!["bass.wav".to_string(), "drums.wav".to_string()],
+                },
+                StemGroup {
+                    name: "b".to_string(),
+                    files: vec!["otro.wav".to_string()],
+                },
             ]
-        });
-
-        let groups = parse_groups(&value);
-        assert_eq!(groups.output["OJOS NEGROS(+1)"].len(), 3);
-        let pitch = &groups.pitch["OJOS NEGROS(+1) (pitch +2)"];
-        assert_eq!(
-            pitch,
-            &vec!["bass.wav".to_string(), "drums.wav".to_string()]
         );
+
+        fs::remove_dir_all(&base).ok();
     }
 
     #[test]
-    fn parses_pitch_object_form() {
-        let value = json!({
-            "output": {},
-            "pitch": { "canción (pitch -1)": ["vocals.wav"] }
-        });
-        let groups = parse_groups(&value);
-        assert_eq!(groups.pitch["canción (pitch -1)"], vec!["vocals.wav"]);
+    fn ignores_empty_and_missing_folders() {
+        let base = temp_stems_dir();
+        fs::create_dir_all(base.join("vacia")).expect("crea vacía");
+        touch(&base.join("vacia").join("portada.png"));
+
+        assert!(list_local_stem_groups(base.to_str().unwrap())
+            .expect("lista")
+            .is_empty());
+        assert!(list_local_stem_groups("/ruta/que/no/existe")
+            .expect("lista")
+            .is_empty());
+
+        fs::remove_dir_all(&base).ok();
     }
 
     #[test]
-    fn splits_pitch_group_names() {
-        assert_eq!(
-            split_pitch_group("OJOS NEGROS(+1) (pitch +2)"),
-            Some(("OJOS NEGROS(+1)", "+2"))
-        );
-        assert_eq!(split_pitch_group("OJOS NEGROS(+1)"), None);
+    fn lists_audio_files_of_a_group() {
+        let base = temp_stems_dir();
+        touch(&base.join("a").join("drums.wav"));
+        touch(&base.join("a").join("bass.WAV"));
+        touch(&base.join("a").join("leeme.txt"));
+
+        let files = local_group_files(base.to_str().unwrap(), "a").expect("ficheros");
+        let names: Vec<String> = files
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+
+        assert_eq!(names, vec!["bass.WAV".to_string(), "drums.wav".to_string()]);
+
+        fs::remove_dir_all(&base).ok();
     }
 
     #[test]
-    fn sanitizes_group_directories() {
-        assert_eq!(safe_dir("OJOS NEGROS(+1)"), "OJOS NEGROS(+1)");
-        assert_eq!(safe_dir("../../etc/passwd"), ".._.._etc_passwd");
-        assert_eq!(safe_dir(""), "grupo");
+    fn rejects_groups_that_escape_the_stems_dir() {
+        let base = temp_stems_dir();
+        assert!(local_group_files(base.to_str().unwrap(), "../fuera").is_err());
+        assert!(local_group_files(base.to_str().unwrap(), "").is_err());
+
+        fs::remove_dir_all(&base).ok();
     }
 }
