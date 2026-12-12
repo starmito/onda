@@ -18,7 +18,7 @@
   import { separateAudio, uploadAudio, getQueueStatus, getResults, getInputs, deleteInput, getHealth, getGpuInfo, getPresets, getDefaultPreset, clearQueue, cancelQueue, loadUISettings, getWhatsNew, type InputEntry, type ResultsGroup, type WhatsNewResponse } from './lib/api';
   import type { QueueJob } from './lib/api';
   import { shouldShowWhatsNew, dismissWhatsNewUntilNextVersion } from './lib/whatsnew';
-  import { deriveQueueFileStatus, resolveOutputGroupName, songNameForQueueFile } from './lib/queueState';
+  import { deriveQueueFileStatus, resolveOutputGroupName, songNameForQueueFile, classifyQueueSelection, mergeQueueInputs, sameSongName, checkedAfterJobStatusChange } from './lib/queueState';
   import { decideCompletion, hasActiveJob } from './lib/queueCompletion';
   import { formatEta } from './lib/time';
   import { IconOnda, IconStar, IconVoiceRemove, IconSeparate, IconInstruments, IconUser, IconSquare, IconZap, IconTriangleAlert, IconClose } from './lib/icons';
@@ -211,29 +211,11 @@
   function mergeDiskInputs(inputs: InputEntry[]) {
     if (inputs.length === 0) return;
 
-    const byPath = new Set(queueFiles.map(q => q.path).filter(Boolean));
-    const uploadingNames = new Set(
-      queueFiles.filter(q => q.status === 'uploading' && !q.path).map(q => q.file.name),
-    );
-
-    const newQueueFiles: QueueFile[] = [];
-    for (const input of inputs) {
-      if (byPath.has(input.path)) continue;
-      // Avoid adding a server file that matches an in-progress local upload
-      if (uploadingNames.has(input.name)) continue;
-      newQueueFiles.push({
-        file: new File([], input.name),
-        id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}-${input.name}`,
-        status: 'waiting',
-        checked: getDefaultChecked('waiting'),
-        userTouched: false,
-        path: input.path,
-      });
-    }
-
-    if (newQueueFiles.length > 0) {
-      queueFiles = [...queueFiles, ...newQueueFiles];
-      console.log('Merged', newQueueFiles.length, 'inputs from disk');
+    const merged = mergeQueueInputs(queueFiles, inputs);
+    if (merged !== queueFiles) {
+      const added = merged.length - queueFiles.length;
+      queueFiles = merged;
+      if (added > 0) console.log('Merged', added, 'inputs from disk');
     }
     syncQueueFileStatusFromDisk();
   }
@@ -324,13 +306,16 @@
     }
     const savedFontSize = localStorage.getItem('onda-font-size');
     if (savedFontSize) {
-      const root = document.documentElement;
-      const sizes = { small: '12px', medium: '14px', large: '16px' };
-      root.style.fontSize = sizes[savedFontSize as keyof typeof sizes] || '14px';
+      const steps = { small: 0.875, medium: 1, large: 1.125 };
+      document.documentElement.style.setProperty(
+        '--ui-font',
+        String(steps[savedFontSize as keyof typeof steps] ?? 1)
+      );
     }
     const savedScale = localStorage.getItem('onda-scale');
     if (savedScale) {
-      document.body.style.zoom = `${savedScale}%`;
+      const factor = Number(savedScale) / 100;
+      document.documentElement.style.setProperty('--ui-scale', String(factor > 0 ? factor : 1));
     }
   }
 
@@ -365,13 +350,16 @@
         }
         // Apply font size from API
         if (settings.fontSize) {
-          const root = document.documentElement;
-          const sizes = { small: '12px', medium: '14px', large: '16px' };
-          root.style.fontSize = sizes[settings.fontSize as keyof typeof sizes] || '14px';
+          const steps = { small: 0.875, medium: 1, large: 1.125 };
+          document.documentElement.style.setProperty(
+            '--ui-font',
+            String(steps[settings.fontSize as keyof typeof steps] ?? 1)
+          );
         }
         // Apply scale from API
         if (settings.scale) {
-          document.body.style.zoom = `${settings.scale}%`;
+          const factor = Number(settings.scale) / 100;
+          document.documentElement.style.setProperty('--ui-scale', String(factor > 0 ? factor : 1));
         }
         return; // API applied, skip localStorage
       }
@@ -571,13 +559,21 @@
       // Non-fatal — continue even if clear fails
     }
 
-    const checked = queueFiles.filter((qf) => qf.checked);
-    if (checked.length === 0) {
+    const selection = classifyQueueSelection(queueFiles);
+    if (selection.checked.length === 0) {
       if (queueFiles.length > 0) {
         showToast('Marca al menos un archivo en la cola', 'warning');
       }
       return;
     }
+
+    if (selection.missingPath.length > 0) {
+      const names = selection.missingPath.map(qf => `“${qf.file.name}”`).join(', ');
+      showToast(`La fila ${names} no tiene ruta de fichero. Vuelve a subirla.`, 'error');
+      return;
+    }
+
+    const checked = selection.withPath;
 
     separating = true;
     pipelineStatus = 'running';
@@ -811,12 +807,9 @@
       // Reflect each job state in its queue row, including backend error messages
       queueFiles = queueFiles.map(qf => {
         const qfSong = songNameForQueueFile(qf);
-        const job = jobs.find(j => j.song === qfSong || j.song.startsWith(qfSong));
+        const job = jobs.find(j => sameSongName(j.song, qfSong));
         if (!job) return qf;
-        const statusChanged = qf.status !== job.status;
-        const checked = statusChanged && !qf.userTouched
-          ? getDefaultChecked(job.status)
-          : qf.checked;
+        const checked = checkedAfterJobStatusChange(qf.status, job.status, qf.checked, qf.userTouched);
         return {
           ...qf,
           status: job.status,
@@ -1029,7 +1022,7 @@
     return queueJobs.find(j => {
       // Match by song name (strip extension from qf.file.name)
       const qfSong = qf.file.name.replace(/\.[^.]+$/, '');
-      return j.song === qfSong || j.song.startsWith(qfSong);
+      return sameSongName(j.song, qfSong);
     });
   }
 </script>
@@ -1264,7 +1257,11 @@
 
   .app-header h1 {
     margin: 0;
-    font-size: 1.2rem;
+    font-size: 1.6rem;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
     font-weight: 700;
     background: linear-gradient(135deg, var(--accent), var(--accent-light));
     -webkit-background-clip: text;
@@ -1272,21 +1269,35 @@
     background-clip: text;
   }
 
+  .app-header h1 :global(svg) {
+    width: 1.25em;
+    height: 1.25em;
+    flex-shrink: 0;
+  }
+
   .version {
-    font-size: 0.8rem;
+    font-size: 0.95rem;
     color: var(--text-muted);
     font-weight: 500;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.03em;
   }
 
   .gpu-label {
-    font-size: 0.75rem;
+    font-size: 0.95rem;
     color: var(--accent);
     font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
     padding: 0.15rem 0.5rem;
     border: 1px solid var(--accent-border);
-    border-radius: 4px;
+    border-radius: 0.25rem;
     background: var(--accent-subtle);
+  }
+  .gpu-label :global(svg) {
+    width: 1em;
+    height: 1em;
+    flex-shrink: 0;
   }
   .gpu-label.cpu {
     color: #ff9800;
@@ -1345,7 +1356,7 @@
     margin-left: auto;
     background: none;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 0.375rem;
     color: var(--text-secondary);
     font-size: 1.1rem;
     padding: 0.25rem 0.5rem;
@@ -1427,18 +1438,18 @@
     gap: 0.3rem;
   }
   .queue-columns-header {
-    display: flex; align-items: center; gap: 8px;
-    padding: 6px 12px;
+    display: flex; align-items: center; gap: 0.5rem;
+    padding: 0.4rem 0.75rem;
     background: rgba(128,128,128,0.08);
     border-bottom: 1px solid var(--border);
-    font-size: 11px; font-weight: 600;
-    text-transform: uppercase; letter-spacing: 0.5px;
+    font-size: 0.7rem; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.03em;
     color: var(--text-secondary);
   }
   .col-title { flex: 1; }
-  .col-progress { width: 180px; text-align: center; }
-  .col-status { width: 90px; text-align: center; }
-  .col-action { width: 32px; }
+  .col-progress { width: 11.25rem; text-align: center; }
+  .col-status { width: 5.625rem; text-align: center; }
+  .col-action { width: 2rem; }
   .queue-row {
     display: flex;
     align-items: center;
@@ -1465,17 +1476,17 @@
     white-space: nowrap;
   }
   .queue-progress-bar-wrap {
-    width: 60px;
-    height: 5px;
+    width: 3.75rem;
+    height: 0.3rem;
     background: var(--bg-primary);
-    border-radius: 3px;
+    border-radius: 0.2rem;
     overflow: hidden;
     flex-shrink: 0;
   }
   .queue-progress-bar-fill {
     height: 100%;
     background: linear-gradient(90deg, var(--accent) 0%, var(--accent-light) 70%, var(--accent-bg) 100%);
-    border-radius: 3px;
+    border-radius: 0.2rem;
     transition: width 0.3s ease;
   }
   .queue-progress-pct {
@@ -1558,15 +1569,15 @@
   }
   .progress-bar-wrap {
     width: 100%;
-    height: 8px;
+    height: 0.5rem;
     background: var(--bg-primary);
-    border-radius: 4px;
+    border-radius: 0.25rem;
     overflow: hidden;
   }
   .progress-bar-fill {
     height: 100%;
     background: linear-gradient(90deg, var(--accent) 0%, var(--accent-light) 70%, var(--accent-bg) 100%);
-    border-radius: 4px;
+    border-radius: 0.25rem;
     transition: width 0.3s ease;
   }
   .progress-meta {
@@ -1590,11 +1601,11 @@
   /* Toast */
   .toast {
     position: fixed;
-    bottom: 60px;
+    bottom: 3.75rem;
     left: 50%;
     transform: translateX(-50%);
-    padding: 12px 24px;
-    border-radius: 8px;
+    padding: 0.75rem 1.5rem;
+    border-radius: 0.5rem;
     color: white;
     font-weight: 600;
     z-index: 1000;
@@ -1629,77 +1640,85 @@
 
   /* Responsive */
   @media (max-width: 600px) {
-    header h1 {
-      font-size: 1.5rem;
+    .app-header {
+      padding: 0.6rem 0.75rem;
+      gap: 0.35rem 0.5rem;
+    }
+    .app-header h1 {
+      font-size: 1.35rem;
+    }
+    .version,
+    .gpu-label {
+      font-size: 0.8rem;
     }
   }
 
   /* Error Banner */
   .error-banner {
     position: fixed;
-    bottom: 20px;
+    bottom: 1.25rem;
     left: 50%;
     transform: translateX(-50%);
     background: #dc3545;
     color: white;
-    padding: 12px 20px;
-    border-radius: 8px;
+    padding: 0.75rem 1.25rem;
+    border-radius: 0.5rem;
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 1rem;
     z-index: 10000;
     max-width: 90vw;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    box-shadow: 0 0.25rem 0.75rem rgba(0,0,0,0.3);
   }
   .error-banner-text {
     flex: 1;
     word-break: break-word;
-    max-height: 150px;
+    max-height: 9.375rem;
     overflow-y: auto;
   }
   .error-banner-actions {
     display: flex;
-    gap: 8px;
+    gap: 0.5rem;
     flex-shrink: 0;
   }
   .btn-icon {
     background: rgba(255,255,255,0.2);
     border: 1px solid rgba(255,255,255,0.3);
     color: white;
-    padding: 6px 10px;
-    border-radius: 4px;
+    padding: 0.4rem 0.65rem;
+    border-radius: 0.25rem;
     cursor: pointer;
-    font-size: 16px;
+    font-size: 1rem;
   }
   .btn-icon:hover {
     background: rgba(255,255,255,0.3);
   }
   .error-log-detail {
     position: fixed;
-    bottom: 80px;
+    bottom: 5rem;
     left: 50%;
     transform: translateX(-50%);
     background: #1a1a2e;
     color: #e0e0e0;
     border: 1px solid #2a2a4a;
-    border-radius: 8px;
-    padding: 16px;
+    border-radius: 0.5rem;
+    padding: 1rem;
     max-width: 90vw;
     max-height: 40vh;
     overflow: auto;
     white-space: pre-wrap;
     z-index: 9999;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    box-shadow: 0 0.25rem 0.75rem rgba(0,0,0,0.3);
   }
 
   .btn-refresh {
     background: rgba(255,255,255,0.1);
     border: 1px solid rgba(255,255,255,0.2);
     color: white;
-    padding: 6px 10px;
-    border-radius: 4px;
+    padding: 0.4rem 0.65rem;
+    border-radius: 0.25rem;
     cursor: pointer;
-    font-size: 16px;
+    font-size: 1rem;
     transition: background 0.2s;
   }
   .btn-refresh:hover {
@@ -1711,46 +1730,46 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 16px 20px;
+    padding: 1rem 1.25rem;
     border-bottom: 1px solid var(--border);
   }
   .logs-list {
     flex: 1;
     overflow-y: auto;
-    padding: 8px;
+    padding: 0.5rem;
   }
-  .logs-empty { color: var(--text-secondary); text-align: center; padding: 40px; }
+  .logs-empty { color: var(--text-secondary); text-align: center; padding: 2.5rem; }
   .log-row {
     display: flex;
-    gap: 10px;
-    padding: 8px 12px;
-    border-radius: 6px;
+    gap: 0.625rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.375rem;
     cursor: pointer;
-    font-size: 13px;
+    font-size: 0.8rem;
     border-left: 3px solid transparent;
-    margin-bottom: 2px;
+    margin-bottom: 0.125rem;
   }
   .log-row:hover { background: rgba(128,128,128,0.1); }
   .log-row.log-error { border-left-color: #dc3545; }
   .log-row.log-success { border-left-color: #28a745; }
   .log-row.log-info { border-left-color: #6c757d; }
-  .log-time { color: var(--text-secondary); white-space: nowrap; min-width: 140px; font-family: monospace; font-size: 11px; }
-  .log-level { flex-shrink: 0; width: 20px; text-align: center; }
+  .log-time { color: var(--text-secondary); white-space: nowrap; min-width: 8.75rem; font-family: monospace; font-size: 0.7rem; }
+  .log-level { flex-shrink: 0; width: 1.25rem; text-align: center; }
   .log-msg { color: var(--text-primary); word-break: break-word; flex: 1; }
 
   .log-tabs {
     display: flex;
-    gap: 4px;
-    margin: 0 16px;
+    gap: 0.25rem;
+    margin: 0 1rem;
   }
   .log-tab {
     background: transparent;
     border: 1px solid var(--border-light);
     color: var(--text-secondary);
-    padding: 4px 12px;
-    border-radius: 4px;
+    padding: 0.25rem 0.75rem;
+    border-radius: 0.25rem;
     cursor: pointer;
-    font-size: 13px;
+    font-size: 0.8rem;
   }
   .log-tab.active {
     background: #333;
@@ -1758,28 +1777,28 @@
     border-color: var(--text-muted);
   }
   .log-service {
-    font-size: 11px;
-    min-width: 70px;
+    font-size: 0.7rem;
+    min-width: 4.375rem;
     font-weight: bold;
     flex-shrink: 0;
   }
 
   .log-detail-panel {
     background: #1e1e2e;
-    border-radius: 12px;
+    border-radius: 0.75rem;
     width: 90vw;
-    max-width: 900px;
+    max-width: min(90vw, 80rem);
     max-height: 80vh;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    box-shadow: 0 0.5rem 2rem rgba(0,0,0,0.5);
   }
   .log-detail-meta {
     display: flex;
-    gap: 16px;
-    padding: 12px 20px;
+    gap: 1rem;
+    padding: 0.75rem 1.25rem;
     border-bottom: 1px solid var(--border);
-    font-size: 13px;
+    font-size: 0.8rem;
     color: var(--text-secondary);
   }
   .log-detail-level { font-weight: bold; }
@@ -1788,19 +1807,19 @@
   .log-detail-msg {
     flex: 1;
     overflow: auto;
-    padding: 20px;
+    padding: 1.25rem;
     margin: 0;
     white-space: pre-wrap;
     word-break: break-word;
     font-family: 'Courier New', monospace;
-    font-size: 13px;
+    font-size: 0.8rem;
     color: var(--text-primary);
     line-height: 1.5;
   }
   .log-detail-actions {
     display: flex;
     justify-content: flex-end;
-    padding: 12px 20px;
+    padding: 0.75rem 1.25rem;
     border-top: 1px solid var(--border);
   }
 /* Fullscreen panels (ModelManager, PresetEditor, Logs) */
@@ -1827,7 +1846,7 @@
 }
 .btn-close {
   background: transparent; border: 1px solid var(--border); color: var(--text-secondary);
-  font-size: 18px; width: 32px; height: 32px; border-radius: 6px;
+  font-size: 1.1rem; width: 2rem; height: 2rem; border-radius: 0.375rem;
   cursor: pointer; display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 }
@@ -1849,16 +1868,22 @@
   }
   .app-header {
     display: flex;
-    align-items: baseline;
-    gap: 0.75rem;
-    padding: 0.75rem 1.5rem;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    padding: 1rem 1.5rem;
+    min-height: 4rem;
+    box-sizing: border-box;
     flex-shrink: 0;
     border-bottom: 2px solid transparent;
     border-image: linear-gradient(90deg, var(--accent-glow), var(--accent-subtle)) 1;
   }
   .content {
     flex: 1;
-    padding: 1.5rem;
+    width: 100%;
+    max-width: min(100% - 3rem, var(--content-max));
+    margin: 0 auto;
+    padding: var(--gutter);
     overflow-y: auto;
     display: flex;
     flex-direction: column;

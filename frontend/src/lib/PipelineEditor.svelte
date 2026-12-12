@@ -425,7 +425,7 @@
     </div>
 
     <div class="fullscreen-body">
-      <div class="editor-content">
+      <div class="settings-page">
         <!-- ═══════════════════ -->
         <!-- PRESET NAME INPUT  -->
         <!-- ═══════════════════ -->
@@ -694,11 +694,6 @@
   .fullscreen-body {
     flex: 1;
     overflow-y: auto;
-    padding: 1.25rem;
-    max-width: 800px;
-    margin: 0 auto;
-    width: 100%;
-    box-sizing: border-box;
   }
 
   .btn-close {
@@ -719,12 +714,6 @@
   .btn-close:hover {
     background: rgba(255,255,255,0.1);
     color: #fff;
-  }
-
-  .editor-content {
-    display: flex;
-    flex-direction: column;
-    gap: 1.25rem;
   }
 
   .section {

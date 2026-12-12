@@ -1,0 +1,72 @@
+/* ── Escalado real de la interfaz ─────────────────────────────────────────────
+   La base tipográfica crece por tramos según el ancho del viewport, que es el
+   proxy fiable de la resolución (devicePixelRatio NO sirve: un 4K al 150 %
+   declara 2560 px lógicos).
+
+   portátil 1366 → 18px · 1600+ → 20px · 2400+ → 23px · 3200+ (4K) → 26px
+
+   El ajuste manual de Ajustes → Interfaz MULTIPLICA esta base (--ui-scale) y el
+   tamaño de letra (--ui-font); antes se aplicaba con body.zoom, que no cambia el
+   modelo de medidas y se pelea con 100vh, position:fixed y el zoom del navegador.
+
+   Todo lo que deba escalar tiene que estar en rem. Un px suelto no escala.
+   ─────────────────────────────────────────────────────────────────────────── */
+:root {
+  --ui-base: 18px;
+  --ui-scale: 1;      /* 0.8 – 1.5, ajuste manual */
+  --ui-font: 1;       /* 0.875 pequeño · 1 normal · 1.125 grande */
+  --sidebar-w: min(12.5rem, 250px);
+  --sidebar-w-collapsed: min(3.75rem, 75px);
+  --content-max: 2600px;
+  --gutter: clamp(0.75rem, 1.6vw, 2rem);
+  --panel-max: 100%;
+  --panel-pad: 1.5rem;
+}
+
+@media (min-width: 1600px) { :root { --ui-base: 20px; } }
+@media (min-width: 2400px) { :root { --ui-base: 23px; } }
+@media (min-width: 3200px) { :root { --ui-base: 26px; } }
+
+html {
+  font-size: calc(var(--ui-base) * var(--ui-scale) * var(--ui-font));
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+/* ── Ajustes: contenedor y bloques compartidos ───────────────────────────────
+   Todas las subpestañas de Ajustes usan el mismo contenedor centrado y los
+   mismos bloques que la pestaña Interfaz. Todo en rem para escalar con --ui-base.
+   ─────────────────────────────────────────────────────────────────────────── */
+.settings-page {
+  width: 100%;
+  max-width: var(--panel-max);
+  margin: 0 auto;
+  padding: var(--panel-pad);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+
+.setting-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.group-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.group-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}

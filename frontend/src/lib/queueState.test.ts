@@ -6,8 +6,13 @@ import {
   resolveOutputGroupName,
   deriveQueueFileStatus,
   songNameForQueueFile,
+  sameSongName,
+  classifyQueueSelection,
+  adoptMissingPaths,
+  mergeQueueInputs,
+  checkedAfterJobStatusChange,
 } from './queueState';
-import type { ResultsGroup, QueueJob } from './api';
+import type { ResultsGroup, QueueJob, InputEntry } from './api';
 import type { QueueFile } from './queueDefaults';
 
 function makeGroup(song: string, files: string[]): ResultsGroup {
@@ -25,6 +30,10 @@ function makeQueueFile(name: string, path?: string, status = 'waiting'): QueueFi
     checked: false,
     path,
   };
+}
+
+function makeInput(name: string, path: string): InputEntry {
+  return { name, path };
 }
 
 describe('groupBaseName', () => {
@@ -214,5 +223,137 @@ describe('songNameForQueueFile', () => {
   it('falls back to the file name without extension', () => {
     const qf = makeQueueFile('my song.flac');
     expect(songNameForQueueFile(qf)).toBe('my song');
+  });
+});
+
+describe('sameSongName', () => {
+  it('matches equal names after trimming', () => {
+    expect(sameSongName(' ojos negros ', 'ojos negros')).toBe(true);
+  });
+
+  it('does not match a shared prefix', () => {
+    expect(sameSongName('ojos negros', 'ojos negros remix')).toBe(false);
+  });
+});
+
+describe('classifyQueueSelection', () => {
+  it('separates checked rows that have a path from those that do not', () => {
+    const withPath = { ...makeQueueFile('con-ruta.wav', '/srv/input/con-ruta.wav'), checked: true };
+    const missing = { ...makeQueueFile('sin-ruta.wav'), checked: true };
+    const unchecked = makeQueueFile('fuera.wav', '/srv/input/fuera.wav');
+
+    const selection = classifyQueueSelection([withPath, missing, unchecked]);
+
+    expect(selection.checked).toHaveLength(2);
+    expect(selection.withPath).toEqual([withPath]);
+    expect(selection.missingPath).toEqual([missing]);
+  });
+
+  it('reports an empty selection when nothing is checked', () => {
+    const selection = classifyQueueSelection([makeQueueFile('a.wav', '/srv/input/a.wav')]);
+    expect(selection.checked).toHaveLength(0);
+    expect(selection.withPath).toHaveLength(0);
+    expect(selection.missingPath).toHaveLength(0);
+  });
+});
+
+describe('adoptMissingPaths', () => {
+  it('(a) adopts the path of a checked row that lost its upload response', () => {
+    const row: QueueFile = {
+      ...makeQueueFile('song.wav'),
+      checked: true,
+      userTouched: true,
+    };
+
+    const [adopted] = adoptMissingPaths([row], [makeInput('song.wav', '/srv/input/song.wav')]);
+
+    expect(adopted.path).toBe('/srv/input/song.wav');
+    expect(adopted.id).toBe(row.id);
+    expect(adopted.checked).toBe(true);
+    expect(adopted.userTouched).toBe(true);
+
+    const selection = classifyQueueSelection([adopted]);
+    expect(selection.withPath).toHaveLength(1);
+    expect(selection.missingPath).toHaveLength(0);
+  });
+
+  it('(b) leaves a checked row without path when there is no matching input', () => {
+    const row: QueueFile = { ...makeQueueFile('perdida.wav'), checked: true };
+
+    const [result] = adoptMissingPaths([row], [makeInput('otra.wav', '/srv/input/otra.wav')]);
+
+    expect(result.path).toBeUndefined();
+    const selection = classifyQueueSelection([result]);
+    expect(selection.missingPath).toHaveLength(1);
+    expect(selection.missingPath[0].file.name).toBe('perdida.wav');
+  });
+
+  it('(d) does not pair a song with another that only shares its prefix', () => {
+    const row: QueueFile = { ...makeQueueFile('ojos negros remix.wav'), checked: true };
+
+    const [result] = adoptMissingPaths([row], [makeInput('ojos negros.wav', '/srv/input/ojos negros.wav')]);
+
+    expect(result.path).toBeUndefined();
+  });
+});
+
+describe('mergeQueueInputs', () => {
+  it('(c) merges a duplicate path into the existing row and keeps its state', () => {
+    const existing: QueueFile = {
+      ...makeQueueFile('song.wav', '/srv/input/song.wav'),
+      checked: true,
+      userTouched: true,
+      status: 'waiting',
+    };
+
+    const merged = mergeQueueInputs([existing], [makeInput('song.wav', '/srv/input/song.wav')]);
+
+    expect(merged).toHaveLength(1);
+    expect(merged[0].id).toBe(existing.id);
+    expect(merged[0].checked).toBe(true);
+    expect(merged[0].userTouched).toBe(true);
+    expect(merged[0].status).toBe('waiting');
+  });
+
+  it('adds genuinely new inputs as new rows', () => {
+    const merged = mergeQueueInputs([], [makeInput('nueva.wav', '/srv/input/nueva.wav')]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].path).toBe('/srv/input/nueva.wav');
+    expect(merged[0].checked).toBe(true);
+  });
+
+  it('adopts a path in place instead of duplicating by name', () => {
+    const row: QueueFile = { ...makeQueueFile('song.wav'), checked: true };
+
+    const merged = mergeQueueInputs([row], [makeInput('song.wav', '/srv/input/song.wav')]);
+
+    expect(merged).toHaveLength(1);
+    expect(merged[0].id).toBe(row.id);
+    expect(merged[0].path).toBe('/srv/input/song.wav');
+  });
+});
+
+describe('checkedAfterJobStatusChange', () => {
+  it('keeps a checked row checked when it becomes blocked_no_gpu', () => {
+    expect(checkedAfterJobStatusChange('waiting', 'blocked_no_gpu', true, false)).toBe(true);
+  });
+
+  it('keeps an unchecked row unchecked when it becomes blocked_no_gpu', () => {
+    expect(checkedAfterJobStatusChange('waiting', 'blocked_no_gpu', false, false)).toBe(false);
+  });
+
+  it('applies the default rule for any other status change', () => {
+    expect(checkedAfterJobStatusChange('waiting', 'done', true, false)).toBe(false);
+    expect(checkedAfterJobStatusChange('processing', 'waiting', true, false)).toBe(true);
+  });
+
+  it('keeps the current state when the status did not change', () => {
+    expect(checkedAfterJobStatusChange('blocked_no_gpu', 'blocked_no_gpu', false, false)).toBe(false);
+  });
+
+  it('always preserves a manually touched row', () => {
+    expect(checkedAfterJobStatusChange('waiting', 'blocked_no_gpu', true, true)).toBe(true);
+    expect(checkedAfterJobStatusChange('waiting', 'done', true, true)).toBe(true);
+    expect(checkedAfterJobStatusChange('waiting', 'done', false, true)).toBe(false);
   });
 });

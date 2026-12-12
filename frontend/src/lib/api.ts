@@ -48,6 +48,9 @@ export interface HealthComponent {
   usable_by_torch?: boolean;
   torch_info?: string;
   code?: string;
+  total_mb?: number;
+  used_mb?: number;
+  free_mb?: number;
 }
 
 export interface VersionMismatchItem {
@@ -675,6 +678,12 @@ export async function deletePitchUpload(name: string): Promise<void> {
 }
 
 // ---- ModelConfig ----
+export interface FlagImpact {
+  quality: number;
+  vram: number;
+  measured: boolean;
+}
+
 export interface ModelFlag {
   name: string;
   value: number | string;
@@ -688,6 +697,7 @@ export interface ModelFlag {
   description?: string;
   affects?: ('quality' | 'vram' | 'speed')[];
   better_side?: 'quality' | 'vram' | 'speed' | '';
+  impact?: FlagImpact | null;
 }
 
 export interface ModelFlagsResponse {
@@ -1324,12 +1334,14 @@ export async function getVRAMCalculator(params: VRAMCalculatorParams): Promise<V
   return (await res.json()) as VRAMCalculatorResponse;
 }
 
-// ---- UI Settings (accent, theme, fontSize, scale) ----
+// ---- UI Settings (accent, theme, fontSize, scale, safety margins) ----
 export interface UISettings {
   accent: string;
   theme: string;    // 'light' | 'dark'
   fontSize: string; // 'small' | 'medium' | 'large'
   scale: number;    // 75-150
+  vram_margin_pct: number; // 0-30, safety margin on the VRAM estimate
+  ram_margin_pct: number;  // 0-30, safety margin on the RAM estimate
 }
 
 export async function loadUISettings(): Promise<UISettings | null> {
@@ -1342,7 +1354,9 @@ export async function loadUISettings(): Promise<UISettings | null> {
   }
 }
 
-export async function saveUISettings(settings: UISettings): Promise<void> {
+// saveUISettings sends a partial payload: the backend merges it with the
+// stored settings, so callers can update only the fields they own.
+export async function saveUISettings(settings: Partial<UISettings>): Promise<void> {
   try {
     await fetch(`${API_BASE}/api/settings/ui`, {
       method: 'POST',

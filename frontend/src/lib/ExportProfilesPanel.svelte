@@ -86,8 +86,8 @@
   }
 </script>
 
-<div class="export-profiles-panel">
-  <h2>Exportación</h2>
+<div class="settings-page">
+  <h2 class="group-title">Exportación</h2>
 
   {#if loading}
     <p class="loading-text">Cargando perfiles…</p>
@@ -304,23 +304,9 @@
 </div>
 
 <style>
-  .export-profiles-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 1.5rem;
-    padding: 1rem;
-    max-width: 700px;
-  }
-
-  h2 {
-    margin: 0;
-    font-size: 1.1rem;
-    color: var(--text-primary);
-  }
-
   h3 {
     margin: 0;
-    font-size: 0.95rem;
+    font-size: 1rem;
     color: var(--accent-light);
   }
 

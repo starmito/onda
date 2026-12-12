@@ -59,8 +59,12 @@ type VRAMCalculatorResponse struct {
 // defaultVRAMMB is used when a model is not catalogued by estimateVRAMMB.
 const defaultVRAMMB = 2000
 
-// vramHeadroomMargin is the safety margin applied on top of the model estimate.
-const vramHeadroomMargin = 1.20 // +20%
+// vramMarginFactor returns the multiplicative safety margin applied on top of
+// the model estimate. The percentage is configured from Ajustes → Sistema
+// (default 10 %) and can be overridden with ONDA_VRAM_MARGIN for tests.
+func vramMarginFactor() float64 {
+	return 1.0 + float64(currentVramMarginPct())/100.0
+}
 
 // vramCudaContextMB is the fixed CUDA context footprint that is always
 // resident on the GPU even before the model is loaded. The calculator keeps
@@ -254,7 +258,8 @@ func checkVramHeadroom(freeMB, totalMB int, modelName, stepType, device string, 
 		base = estimateVRAMMB(effectiveModel, cfg.SegmentSize, cfg.ChunkSize, cfg.BatchSize, cfg.DemucsSegment, cfg.Duration)
 	}
 
-	withMargin := int(math.Round(float64(base) * vramHeadroomMargin))
+	margin := vramMarginFactor()
+	withMargin := int(math.Round(float64(base) * margin))
 	required := withMargin
 	marginApplied := true
 	if totalMB > 0 && withMargin > totalMB {
@@ -274,7 +279,7 @@ func checkVramHeadroom(freeMB, totalMB int, modelName, stepType, device string, 
 	var reason string
 	if marginApplied {
 		reason = fmt.Sprintf("insufficient VRAM: model %q (step %q) needs ~%d MiB (with %.0f%% margin), only %d MiB free",
-			effectiveModel, stepType, required, (vramHeadroomMargin-1.0)*100, freeMB)
+			effectiveModel, stepType, required, (margin-1.0)*100, freeMB)
 	} else {
 		reason = fmt.Sprintf("insufficient VRAM: model %q (step %q) needs ~%d MiB, only %d MiB free",
 			effectiveModel, stepType, required, freeMB)
@@ -282,29 +287,38 @@ func checkVramHeadroom(freeMB, totalMB int, modelName, stepType, device string, 
 	return false, required, reason, ""
 }
 
-// parseNvidiaSmiMemory parses the CSV output of nvidia-smi for
-// memory.total,memory.used,memory.free and returns the three values in MiB.
-// It tolerates surrounding whitespace and the "nounits" suffix.
-func parseNvidiaSmiMemory(out string) (int, int, int, error) {
-	out = strings.TrimSpace(out)
-	// Some nvidia-smi versions emit a trailing line such as "[Not Supported]"
-	// or an empty line. Use only the first non-empty line.
-	lines := strings.Split(out, "\n")
-	var line string
-	for _, l := range lines {
-		l = strings.TrimSpace(l)
-		if l != "" {
-			line = l
-			break
+// nvidiaSmiFirstLine returns the first non-empty line of nvidia-smi output.
+// Some versions emit trailing lines such as "[Not Supported]" or an empty line.
+func nvidiaSmiFirstLine(out string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			return l
 		}
 	}
+	return ""
+}
+
+// parseNvidiaSmiOutput parses the CSV output of nvidia-smi. It accepts both the
+// named format (name,memory.total,memory.used,memory.free,...) and the legacy
+// numeric-only format (memory.total,memory.used,memory.free,...). The name is
+// only present when at least six fields are emitted, which keeps the legacy
+// five-field output unambiguous. It tolerates surrounding whitespace and the
+// " MiB" / " MB" unit suffixes.
+func parseNvidiaSmiOutput(out string) (string, int, int, int, error) {
+	line := nvidiaSmiFirstLine(out)
 	if line == "" {
-		return 0, 0, 0, fmt.Errorf("empty nvidia-smi output")
+		return "", 0, 0, 0, fmt.Errorf("empty nvidia-smi output")
 	}
 
 	parts := strings.Split(line, ",")
-	if len(parts) < 3 {
-		return 0, 0, 0, fmt.Errorf("unexpected nvidia-smi format: %q", line)
+	offset := 0
+	name := ""
+	if len(parts) >= 6 {
+		name = strings.TrimSpace(parts[0])
+		offset = 1
+	}
+	if len(parts) < offset+3 {
+		return "", 0, 0, 0, fmt.Errorf("unexpected nvidia-smi format: %q", line)
 	}
 
 	parse := func(s string) (int, error) {
@@ -316,20 +330,27 @@ func parseNvidiaSmiMemory(out string) (int, int, int, error) {
 		return strconv.Atoi(s)
 	}
 
-	total, err := parse(parts[0])
+	total, err := parse(parts[offset])
 	if err != nil {
-		return 0, 0, 0, fmt.Errorf("failed to parse total memory: %w", err)
+		return "", 0, 0, 0, fmt.Errorf("failed to parse total memory: %w", err)
 	}
-	used, err := parse(parts[1])
+	used, err := parse(parts[offset+1])
 	if err != nil {
-		return 0, 0, 0, fmt.Errorf("failed to parse used memory: %w", err)
+		return "", 0, 0, 0, fmt.Errorf("failed to parse used memory: %w", err)
 	}
-	free, err := parse(parts[2])
+	free, err := parse(parts[offset+2])
 	if err != nil {
-		return 0, 0, 0, fmt.Errorf("failed to parse free memory: %w", err)
+		return "", 0, 0, 0, fmt.Errorf("failed to parse free memory: %w", err)
 	}
 
-	return total, used, free, nil
+	return name, total, used, free, nil
+}
+
+// parseNvidiaSmiMemory is the memory-only view of parseNvidiaSmiOutput, kept
+// for callers that do not care about the device name.
+func parseNvidiaSmiMemory(out string) (int, int, int, error) {
+	_, total, used, free, err := parseNvidiaSmiOutput(out)
+	return total, used, free, err
 }
 
 // getGPUInfoNvidiaSmi queries GPU details via nvidia-smi. It returns real VRAM
@@ -340,7 +361,7 @@ func getGPUInfoNvidiaSmi() GPUInfoResponse {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "nvidia-smi",
-		"--query-gpu=memory.total,memory.used,memory.free,utilization.gpu,temperature.gpu",
+		"--query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu,temperature.gpu",
 		"--format=csv,noheader,nounits")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -353,7 +374,7 @@ func getGPUInfoNvidiaSmi() GPUInfoResponse {
 		}
 	}
 
-	total, used, free, err := parseNvidiaSmiMemory(string(out))
+	name, total, used, free, err := parseNvidiaSmiOutput(string(out))
 	if err != nil {
 		return GPUInfoResponse{
 			OK:      false,
@@ -361,24 +382,32 @@ func getGPUInfoNvidiaSmi() GPUInfoResponse {
 			Runtime: "nvidia-smi",
 		}
 	}
+	// Never report the tool name as the device model.
+	if name == "" {
+		name = "GPU"
+	}
 
 	// The remaining fields are optional and may be "[Not Supported]".
 	utilization := 0
 	temperature := 0
-	parts := strings.Split(strings.TrimSpace(string(out)), ",")
-	if len(parts) >= 4 {
-		if v, pErr := strconv.Atoi(strings.TrimSpace(parts[3])); pErr == nil {
+	parts := strings.Split(nvidiaSmiFirstLine(string(out)), ",")
+	offset := 0
+	if len(parts) >= 6 {
+		offset = 1
+	}
+	if len(parts) >= offset+4 {
+		if v, pErr := strconv.Atoi(strings.TrimSpace(parts[offset+3])); pErr == nil {
 			utilization = v
 		}
 	}
-	if len(parts) >= 5 {
-		if v, pErr := strconv.Atoi(strings.TrimSpace(parts[4])); pErr == nil {
+	if len(parts) >= offset+5 {
+		if v, pErr := strconv.Atoi(strings.TrimSpace(parts[offset+4])); pErr == nil {
 			temperature = v
 		}
 	}
 
 	return GPUInfoResponse{
-		Name:              "nvidia-smi",
+		Name:              name,
 		Runtime:           "nvidia-smi",
 		OK:                true,
 		VRAMTotalMB:       total,
@@ -502,8 +531,12 @@ func roformerEstimateVRAMMB(segmentSize, chunkSize, batchSize, duration int) int
 	return int(math.Round(baseFixed + basePerBatch*float64(b)))
 }
 
-// ramHeadroomMargin is the safety margin applied on top of the RAM estimate.
-const ramHeadroomMargin = 1.15 // +15%
+// ramMarginFactor returns the multiplicative safety margin applied on top of
+// the RAM estimate. The percentage is configured from Ajustes → Sistema
+// (default 15 %).
+func ramMarginFactor() float64 {
+	return 1.0 + float64(currentRamMarginPct())/100.0
+}
 
 // measuredRAMPeak stores an observed real RAM peak for a model/step combination.
 type measuredRAMPeak struct {
@@ -575,7 +608,7 @@ func ramRequiredMB(modelName, stepType string) int {
 	} else {
 		base = estimateRAMMB(modelName, stepType)
 	}
-	return int(math.Round(float64(base) * ramHeadroomMargin))
+	return int(math.Round(float64(base) * ramMarginFactor()))
 }
 
 // checkRamHeadroom returns whether availableMB can accommodate the host RAM
@@ -685,7 +718,6 @@ func getGPUInfo() GPUInfoResponse {
 		Runtime: "unknown",
 	}
 }
-
 
 // handleGPUInfo serves GET /api/gpu/info with GPU details from PyTorch.
 func (s *Server) handleGPUInfo(w http.ResponseWriter, r *http.Request) {

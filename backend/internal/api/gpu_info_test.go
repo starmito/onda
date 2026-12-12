@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 )
@@ -99,12 +101,12 @@ func TestClassifyModelType(t *testing.T) {
 
 func TestParseNvidiaSmiMemory(t *testing.T) {
 	tests := []struct {
-		name       string
-		input      string
-		wantTotal  int
-		wantUsed   int
-		wantFree   int
-		wantErr    bool
+		name      string
+		input     string
+		wantTotal int
+		wantUsed  int
+		wantFree  int
+		wantErr   bool
 	}{
 		{
 			name:      "plain csv",
@@ -177,7 +179,7 @@ func TestCheckVramHeadroom_NeverRequiresMoreThanTotal(t *testing.T) {
 			model:        "BS_Roformer_Viperx",
 			stepType:     "vocal",
 			wantOK:       true,
-			wantRequired: 2400,
+			wantRequired: 2200,
 			wantWarning:  "",
 		},
 		{
@@ -187,8 +189,8 @@ func TestCheckVramHeadroom_NeverRequiresMoreThanTotal(t *testing.T) {
 			model:        "BS_Roformer_Viperx",
 			stepType:     "vocal",
 			wantOK:       false,
-			wantRequired: 2400,
-			wantReason:   `insufficient VRAM: model "BS_Roformer_Viperx" (step "vocal") needs ~2400 MiB (with 20% margin), only 950 MiB free`,
+			wantRequired: 2200,
+			wantReason:   `insufficient VRAM: model "BS_Roformer_Viperx" (step "vocal") needs ~2200 MiB (with 10% margin), only 950 MiB free`,
 		},
 		{
 			name:         "demucs margin fits free above requirement",
@@ -198,18 +200,18 @@ func TestCheckVramHeadroom_NeverRequiresMoreThanTotal(t *testing.T) {
 			stepType:     "demucs",
 			cfg:          VRAMConfig{DemucsSegment: 7},
 			wantOK:       true,
-			wantRequired: 1800,
+			wantRequired: 1650,
 		},
 		{
 			name:         "demucs margin fits free below requirement blocks",
-			freeMB:       1799,
+			freeMB:       1600,
 			totalMB:      8192,
 			model:        "htdemucs_ft",
 			stepType:     "demucs",
 			cfg:          VRAMConfig{DemucsSegment: 7},
 			wantOK:       false,
-			wantRequired: 1800,
-			wantReason:   `insufficient VRAM: model "htdemucs_ft" (step "demucs") needs ~1800 MiB (with 20% margin), only 1799 MiB free`,
+			wantRequired: 1650,
+			wantReason:   `insufficient VRAM: model "htdemucs_ft" (step "demucs") needs ~1650 MiB (with 10% margin), only 1600 MiB free`,
 		},
 		{
 			name:          "unknown resolved by fallback model",
@@ -219,7 +221,7 @@ func TestCheckVramHeadroom_NeverRequiresMoreThanTotal(t *testing.T) {
 			stepType:      "vocal",
 			fallbackModel: "BS_Roformer_Viperx",
 			wantOK:        true,
-			wantRequired:  2400,
+			wantRequired:  2200,
 			wantWarning:   "",
 		},
 	}
@@ -238,6 +240,36 @@ func TestCheckVramHeadroom_NeverRequiresMoreThanTotal(t *testing.T) {
 			}
 			if warning != tt.wantWarning {
 				t.Errorf("warning = %q, want %q", warning, tt.wantWarning)
+			}
+		})
+	}
+}
+
+func TestCheckVramHeadroom_ConfigurableMargin(t *testing.T) {
+	// BS_Roformer_Viperx with zero config has a base estimate of 2000 MiB.
+	tests := []struct {
+		margin       int
+		freeMB       int
+		wantOK       bool
+		wantRequired int
+	}{
+		{0, 2050, true, 2000},
+		{0, 1999, false, 2000},
+		{10, 2250, true, 2200},
+		{10, 2100, false, 2200},
+		{20, 2450, true, 2400},
+		{20, 2200, false, 2400},
+	}
+
+	for _, tt := range tests {
+		t.Run(strconv.Itoa(tt.margin)+"/"+strconv.Itoa(tt.freeMB), func(t *testing.T) {
+			t.Setenv("ONDA_VRAM_MARGIN", strconv.Itoa(tt.margin))
+			ok, required, _, _ := checkVramHeadroom(tt.freeMB, 16311, "BS_Roformer_Viperx", "vocal", "cuda", VRAMConfig{}, "")
+			if ok != tt.wantOK {
+				t.Errorf("margin %d, free %d: ok = %v, want %v", tt.margin, tt.freeMB, ok, tt.wantOK)
+			}
+			if required != tt.wantRequired {
+				t.Errorf("margin %d, free %d: required = %d, want %d", tt.margin, tt.freeMB, required, tt.wantRequired)
 			}
 		})
 	}
@@ -679,5 +711,63 @@ func TestHandleVRAMCalculator_NoGPUFailsClosed(t *testing.T) {
 	}
 	if resp.Warning == "" {
 		t.Errorf("expected warning when GPU is unreadable")
+	}
+}
+
+// withFakeNvidiaSmi prepends a stub "nvidia-smi" to PATH so tests can simulate
+// the CSV output the real tool would emit without touching the host GPU.
+func withFakeNvidiaSmi(t *testing.T, output string) {
+	t.Helper()
+	dir := t.TempDir()
+	script := "#!/bin/sh\necho \"" + output + "\"\n"
+	path := filepath.Join(dir, "nvidia-smi")
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatalf("failed to write fake nvidia-smi: %v", err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestGetGPUInfoNvidiaSmiParsesName(t *testing.T) {
+	withFakeNvidiaSmi(t, "NVIDIA GeForce RTX 3070, 8192, 738, 7156, 3, 44")
+
+	resp := getGPUInfoNvidiaSmi()
+	if !resp.OK {
+		t.Fatalf("expected OK, got error %q", resp.Error)
+	}
+	if resp.Name != "NVIDIA GeForce RTX 3070" {
+		t.Errorf("Name = %q, want %q", resp.Name, "NVIDIA GeForce RTX 3070")
+	}
+	if resp.Runtime != "nvidia-smi" {
+		t.Errorf("Runtime = %q, want %q", resp.Runtime, "nvidia-smi")
+	}
+	if resp.VRAMTotalMB != 8192 || resp.VRAMUsedMB != 738 || resp.VRAMFreeMB != 7156 {
+		t.Errorf("VRAM = (%d,%d,%d), want (8192,738,7156)", resp.VRAMTotalMB, resp.VRAMUsedMB, resp.VRAMFreeMB)
+	}
+	if resp.UtilizationGPUPct != 3 {
+		t.Errorf("UtilizationGPUPct = %d, want 3", resp.UtilizationGPUPct)
+	}
+	if resp.TemperatureC != 44 {
+		t.Errorf("TemperatureC = %d, want 44", resp.TemperatureC)
+	}
+}
+
+func TestGetGPUInfoNvidiaSmiLegacyWithoutName(t *testing.T) {
+	withFakeNvidiaSmi(t, "8192, 738, 7156, 3, 44")
+
+	resp := getGPUInfoNvidiaSmi()
+	if !resp.OK {
+		t.Fatalf("expected OK, got error %q", resp.Error)
+	}
+	if resp.Name == "nvidia-smi" {
+		t.Errorf("Name must never be the tool name, got %q", resp.Name)
+	}
+	if resp.Name != "GPU" && resp.Name != "" {
+		t.Errorf("Name = %q, want empty or honest fallback", resp.Name)
+	}
+	if resp.VRAMTotalMB != 8192 || resp.VRAMUsedMB != 738 || resp.VRAMFreeMB != 7156 {
+		t.Errorf("VRAM = (%d,%d,%d), want (8192,738,7156)", resp.VRAMTotalMB, resp.VRAMUsedMB, resp.VRAMFreeMB)
+	}
+	if resp.UtilizationGPUPct != 3 || resp.TemperatureC != 44 {
+		t.Errorf("util/temp = (%d,%d), want (3,44)", resp.UtilizationGPUPct, resp.TemperatureC)
 	}
 }

@@ -6,8 +6,33 @@
 
 <!-- Escribe aquí, en cristiano, lo que verá el usuario en el aviso. -->
 
+### Añadido
+
+- ui: Insignias de impacto en las deslizaderas de flags <!-- c:e18d273 -->
+- api: Cada flag declara su impacto en calidad y VRAM <!-- c:f889992 -->
+- ui: Cabecera más grande (título, versión y tipo de inferencia) <!-- c:2f42dd4 -->
+- ui: La base tipográfica sube 2 px y escala con el viewport <!-- c:7f18471 -->
+- ui: Pestaña Sistema con los márgenes de VRAM y RAM <!-- c:8c04576 -->
+- api: Margen de VRAM configurable al 10 % por defecto <!-- c:03c317b -->
+- ui: Escalado real por tramos y workbench en dos columnas <!-- c:639318c -->
+
+### Corregido
+
+- ui: El bloqueo por VRAM ya no desmarca la fila de la cola <!-- c:328b0fc -->
+- ui: Continuar de todos modos continúa el trabajo bloqueado, no la selección <!-- c:f7e54c6 -->
+- ui: La barra lateral deja de crecer en pantallas 4K <!-- c:c0e5227 -->
+- ui: La nota del gráfico Calidad/VRAM va en su propia línea <!-- c:3ea8a25 -->
+- api: La GPU de Ayuda muestra el modelo real, no el nombre de nvidia-smi <!-- c:0bb7553 -->
+- ui: Las pestañas de Ajustes ocupan todo el ancho, como Interfaz <!-- c:5bd9356 -->
+- ui: La cola distingue marcada-sin-ruta, evita duplicados y comparaciones por prefijo <!-- c:3d01a36 -->
+- ui: Sin topes fijos en px en Ayuda, tono, exportacion, log y ajustes <!-- c:7047768 -->
+- ui: Las pantallas de cambio de tono y ajustes usan el ancho disponible <!-- c:9540cf6 -->
+- ui: Las etiquetas de la barra se ocultan de verdad en pantallas estrechas <!-- c:45cf8da -->
+
 ### Interno
 
+- ui: Las ocho pestañas de Ajustes con el diseño de Interfaz <!-- c:57aecc4 -->
+- ui: Estilos compartidos de Ajustes <!-- c:e17d643 -->
 - release: PATCH por defecto; MINOR y MAJOR los decide Adri <!-- c:1c7f49b -->
 
 ## [v3.5.20] - 2026-12-10

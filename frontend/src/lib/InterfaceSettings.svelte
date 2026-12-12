@@ -130,9 +130,11 @@
   }
 
   function applyFontSize(size: string) {
-    const root = document.documentElement;
-    const sizes = { small: '12px', medium: '14px', large: '16px' };
-    root.style.fontSize = sizes[size as keyof typeof sizes] || '14px';
+    const steps = { small: 0.875, medium: 1, large: 1.125 };
+    document.documentElement.style.setProperty(
+      '--ui-font',
+      String(steps[size as keyof typeof steps] ?? 1)
+    );
     localStorage.setItem('onda-font-size', size);
     saveUISettings({
       accent: selectedAccent,
@@ -148,7 +150,7 @@
   }
 
   function applyScale(value: number) {
-    document.body.style.zoom = `${value}%`;
+    document.documentElement.style.setProperty('--ui-scale', String(value / 100));
     localStorage.setItem('onda-scale', String(value));
     saveUISettings({
       accent: selectedAccent,
@@ -164,7 +166,7 @@
   }
 </script>
 
-<div class="interface-settings">
+<div class="settings-page">
   <!-- Accent color picker -->
   <div class="setting-group">
     <h3 class="group-title">Color de acento</h3>
@@ -231,32 +233,6 @@
 </div>
 
 <style>
-  .interface-settings {
-    padding: 1.5rem;
-    display: flex;
-    flex-direction: column;
-    gap: 2rem;
-  }
-
-  .setting-group {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-  }
-
-  .group-title {
-    margin: 0;
-    font-size: 1rem;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .group-desc {
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--text-secondary);
-  }
-
   /* Color picker grid */
   .color-grid {
     display: flex;

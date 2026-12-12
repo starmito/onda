@@ -120,7 +120,7 @@
 	.sidebar {
 		display: flex;
 		flex-direction: column;
-		width: 200px;
+		width: var(--sidebar-w);
 		height: 100%;
 		background: linear-gradient(
 			to right,
@@ -135,7 +135,7 @@
 	}
 
 	.sidebar.collapsed {
-		width: 58px;
+		width: var(--sidebar-w-collapsed);
 				background: linear-gradient(
 					to right,
 					var(--accent) 0%,
@@ -149,13 +149,13 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 4px;
+		gap: 0.25rem;
 		width: 100%;
-		padding: 18px 4px 14px;
+		padding: 1.125rem 0.25rem 0.875rem;
 		background: none;
 		border: none;
 		color: var(--text-secondary);
-		font-size: 24px;
+		font-size: 1.5rem;
 		cursor: pointer;
 		transition: background 0.15s;
 		font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
@@ -172,15 +172,15 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 4px;
+		gap: 0.25rem;
 		width: 100%;
-		padding: 12px 4px;
+		padding: 0.75rem 0.25rem;
 		background: none;
 		border: none;
 		border-left: none;
 		border-bottom: 2px solid transparent;
 		color: var(--text-secondary);
-		font-size: 11px;
+		font-size: 0.7rem;
 		cursor: pointer;
 		transition: background 0.15s, color 0.15s, border-color 0.15s;
 		text-align: center;
@@ -201,32 +201,32 @@
 	}
 
 	.top-item {
-		padding: 16px 4px 12px;
-		gap: 6px;
+		padding: 1rem 0.25rem 0.75rem;
+		gap: 0.375rem;
 	}
 
 	/* ---------- SVG icon sizing ---------- */
 	.icon-only :global(svg) {
-		width: 22px;
-		height: 22px;
+		width: 1.375rem;
+		height: 1.375rem;
 		display: block;
 	}
 
 	/* Top items get MUCH larger icons */
 	.top-item .icon-only :global(svg) {
-		width: 36px;
-		height: 36px;
+		width: 2.25rem;
+		height: 2.25rem;
 	}
 
 	/* Bottom items stay smaller */
 	.bottom-item .icon-only :global(svg) {
-		width: 20px;
-		height: 20px;
+		width: 1.25rem;
+		height: 1.25rem;
 	}
 
 	/* ---------- Icono y texto ---------- */
 	.icon-only {
-		font-size: 20px;
+		font-size: 1.25rem;
 		line-height: 1;
 		display: flex;
 		align-items: center;
@@ -235,9 +235,9 @@
 
 	/* Top items: larger text, 2-line wrapping */
 	.top-item .label-text {
-		font-size: 12px;
+		font-size: 0.75rem;
 		line-height: 1.2;
-		max-width: 100px;
+		max-width: 6.25rem;
 		word-break: break-word;
 		overflow: hidden;
 		text-align: center;
@@ -247,7 +247,7 @@
 
 	/* Bottom items: smaller text, single line */
 	.bottom-item .label-text {
-		font-size: 9px;
+		font-size: 0.6rem;
 		line-height: 1.2;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -257,7 +257,7 @@
 
 	/* Default label text (for toggle, language) */
 	.label-text {
-		font-size: 10px;
+		font-size: 0.625rem;
 		line-height: 1.2;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -274,31 +274,31 @@
 	}
 
 	.collapsed .nav-item {
-		padding: 10px 0;
+		padding: 0.625rem 0;
 	}
 
 	.collapsed .toggle-btn {
 		justify-content: center;
-		padding: 14px 0;
+		padding: 0.875rem 0;
 	}
 
 	.collapsed .lang-selector {
 		justify-content: center;
-		padding: 10px 0;
+		padding: 0.625rem 0;
 	}
 
 	/* ---------- Separador ---------- */
 	.separator {
 		height: 1px;
 		background: var(--bg-hover);
-		margin: 4px 16px;
+		margin: 0.25rem 1rem;
 		flex-shrink: 0;
 	}
 
 	/* ---------- Spacer ---------- */
 	.spacer {
 		flex: 1;
-		min-height: 20px;
+		min-height: 1.25rem;
 	}
 
 	/* ---------- Selector de idioma ---------- */
@@ -306,11 +306,25 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 4px;
+		gap: 0.25rem;
 		width: 100%;
-		padding: 8px 4px 16px;
+		padding: 0.5rem 0.25rem 1rem;
 		color: var(--text-muted);
-		font-size: 10px;
+		font-size: 0.625rem;
 		cursor: default;
+	}
+
+	/* En pantallas estrechas la barra no puede comerse el contenido:
+	   se queda en iconos y las etiquetas desaparecen. Va al final y con
+	   especificidad suficiente para ganar a .top-item .label-text. */
+	@media (max-width: 900px) {
+		.sidebar {
+			width: var(--sidebar-w-collapsed);
+		}
+		.sidebar .label-text,
+		.sidebar .top-item .label-text,
+		.sidebar .bottom-item .label-text {
+			display: none;
+		}
 	}
 </style>

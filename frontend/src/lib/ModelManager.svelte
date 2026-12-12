@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { getModelConfig, setModelConfig, getLocalModels, getGpuInfo, getVRAMCalculator, buildVRAMCalculatorParams, startVRAMTest, getVRAMTestStatus, modelIdentifier, type ModelFlag, type ModelFlagsResponse, type LocalModel, type GpuInfo, type VRAMCalculatorResponse, type VRAMTestStatus } from './api';
   import { IconSettings, IconClose, IconArrowDown, IconArrowUp, IconBrain, IconCheck, IconTriangleAlert } from './icons';
+  import ImpactBadge from './ImpactBadge.svelte';
 
   interface Props {
     onclose?: () => void;
@@ -486,6 +487,7 @@
       <div><!-- spacer --></div>
     </div>
     <div class="fullscreen-body">
+      <div class="settings-page">
       <!-- Type tabs -->
       <div class="type-tabs" role="tablist" aria-label="Tipo de modelo">
         {#each categories as cat}
@@ -519,7 +521,8 @@
       <!-- Quality / VRAM trade-off scale -->
       <div class="quality-scale">
         <div class="quality-scale-title">Calidad / VRAM</div>
-        <div class="quality-scale-bar">
+        <div class="quality-scale-bar"></div>
+        <div class="quality-scale-legend">
           <span class="quality-scale-min">{@html IconArrowDown} Menos calidad</span>
           <span class="quality-scale-max">{@html IconArrowUp} Más calidad</span>
         </div>
@@ -572,6 +575,12 @@
               {/if}
               {#if flag.description}
                 <p class="param-desc flag-description">{flag.description}</p>
+              {/if}
+              {#if flag.impact}
+                <div class="flag-impact">
+                  <ImpactBadge kind="quality" value={flag.impact.quality} measured={flag.impact.measured} />
+                  <ImpactBadge kind="vram" value={flag.impact.vram} measured={flag.impact.measured} />
+                </div>
               {/if}
               {#if labels}
                 <div class="slider-labels">
@@ -675,6 +684,7 @@
           {feedback}
         </div>
       {/if}
+      </div>
     </div>
   </div>
 {/if}
@@ -721,11 +731,6 @@
   .fullscreen-body {
     flex: 1;
     overflow-y: auto;
-    padding: 1.5rem;
-    max-width: 600px;
-    margin: 0 auto;
-    width: 100%;
-    box-sizing: border-box;
   }
 
   @keyframes fadeIn {
@@ -959,6 +964,8 @@
 
   /* Quality / VRAM scale */
   .quality-scale {
+    display: grid;
+    row-gap: 0.4rem;
     margin-bottom: 1rem;
     padding: 0.75rem;
     background: var(--bg-surface);
@@ -970,7 +977,7 @@
     font-size: 0.8rem;
     font-weight: 600;
     color: var(--text-primary);
-    margin-bottom: 0.4rem;
+    margin-bottom: 0;
   }
 
   .quality-scale-bar {
@@ -978,30 +985,24 @@
     height: 10px;
     border-radius: 5px;
     background: linear-gradient(90deg, #2a2a4a 0%, var(--accent) 50%, #81c784 100%);
-    margin-bottom: 0.3rem;
+  }
+
+  .quality-scale-legend {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
   }
 
   .quality-scale-min,
   .quality-scale-max {
-    position: absolute;
-    top: 14px;
     font-size: 0.65rem;
     color: var(--text-muted);
-    white-space: nowrap;
-  }
-
-  .quality-scale-min {
-    left: 0;
-  }
-
-  .quality-scale-max {
-    right: 0;
   }
 
   .quality-scale-note {
     font-size: 0.7rem;
     color: var(--text-secondary);
-    padding-top: 1.1rem;
+    margin: 0;
   }
 
   /* Flag descriptions and slider corner labels */
@@ -1010,6 +1011,13 @@
     color: var(--text-secondary);
     margin: 2px 0 4px;
     line-height: 1.35;
+  }
+
+  .flag-impact {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 4px;
   }
 
   .slider-labels {

@@ -4,9 +4,10 @@
   import ModelDownloader from './ModelDownloader.svelte';
   import PipelineEditor from './PipelineEditor.svelte';
   import InterfaceSettings from './InterfaceSettings.svelte';
+  import SystemSettings from './SystemSettings.svelte';
   import ExportProfilesPanel from './ExportProfilesPanel.svelte';
   import StoragePanel from './StoragePanel.svelte';
-  import { IconModel, IconDownload, IconPresets, IconLogs, IconClose, IconRefresh, IconSettings, IconExport, IconTrash, IconCircle } from './icons';
+  import { IconModel, IconDownload, IconPresets, IconLogs, IconClose, IconRefresh, IconSettings, IconExport, IconTrash, IconCircle, IconSliders } from './icons';
   import { API_BASE } from './api';
 
   interface Props {
@@ -151,6 +152,11 @@
     >{@html IconSettings} <span>Interfaz</span></button>
     <button
       class="settings-tab"
+      class:active={subtab === 'system'}
+      onclick={() => handleSubtabChange('system')}
+    >{@html IconSliders} <span>Sistema</span></button>
+    <button
+      class="settings-tab"
       class:active={subtab === 'export'}
       onclick={() => handleSubtabChange('export')}
     >{@html IconExport} <span>Exportación</span></button>
@@ -176,7 +182,7 @@
         <PipelineEditor show={true} onclose={noop} onpresetschange={onpresetschange || noop} />
       </div>
     {:else if subtab === 'logs'}
-      <div class="logs-container">
+      <div class="logs-container settings-page">
         <div class="logs-header">
           <div class="log-tabs">
             <button class="log-tab" class:active={logTab === 'events'} onclick={() => logTab = 'events'}>Eventos</button>
@@ -243,6 +249,10 @@
     {:else if subtab === 'interface'}
       <div class="subtab-content">
         <InterfaceSettings />
+      </div>
+    {:else if subtab === 'system'}
+      <div class="subtab-content">
+        <SystemSettings />
       </div>
     {:else if subtab === 'export'}
       <div class="subtab-content">
@@ -376,6 +386,7 @@
     flex: 1;
     display: flex;
     flex-direction: column;
+    gap: 0;
     min-height: 0;
   }
 
@@ -557,7 +568,7 @@
     background: #1e1e2e;
     border-radius: 12px;
     width: 90vw;
-    max-width: 900px;
+    max-width: min(90vw, 80rem);
     max-height: 80vh;
     display: flex;
     flex-direction: column;

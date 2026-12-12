@@ -9,6 +9,7 @@
   import { IconUpload, IconCheck, IconClose, IconPlay, IconSquare, IconBan } from './icons';
   import { getDefaultChecked, withToggledCheck, withToggledAll } from './queueDefaults';
   import type { QueueFile } from './queueDefaults';
+  import { classifyQueueSelection, songNameForQueueFile, sameSongName } from './queueState';
 
   let {
     presetName = '',
@@ -149,6 +150,25 @@
   }
 
   async function handleForce() {
+    // «Continuar de todos modos» continúa el trabajo que el modal está describiendo,
+    // no «lo que esté marcado ahora»: el poll puede haber desmarcado la fila.
+    const blockedSongs = queueJobs
+      .filter(j => j.status === 'blocked_no_gpu')
+      .map(j => j.song);
+
+    const blockedFiles = queueFiles.filter(qf =>
+      Boolean(qf.path) &&
+      blockedSongs.some(song => sameSongName(songNameForQueueFile(qf), song))
+    );
+
+    const selection = classifyQueueSelection(queueFiles);
+    const filesToForce = blockedFiles.length > 0 ? blockedFiles : selection.withPath;
+
+    if (filesToForce.length === 0) {
+      showToast('No hay ningún trabajo bloqueado que continuar', 'error');
+      return;   // <- NO cancelar nada
+    }
+
     try {
       await cancelQueue();
     } catch (err: any) {
@@ -158,12 +178,6 @@
 
     const selected = savedPresets.find(p => p.name === presetName);
     const preset = selected ? selected.name : presetName || '';
-    const filesToForce = queueFiles.filter(qf => qf.checked && qf.path);
-
-    if (filesToForce.length === 0) {
-      showToast('Marca al menos un archivo en la cola', 'error');
-      return;
-    }
 
     for (const qf of filesToForce) {
       try {
@@ -295,14 +309,9 @@
     }
   }
 
-  function songNameForQueueFile(qf: QueueFile): string {
-    const raw = qf.path?.split('/').pop() || qf.file.name;
-    return raw.replace(/\.[^.]+$/, '');
-  }
-
   function getJobForQueueFile(qf: QueueFile): QueueJob | undefined {
     const song = songNameForQueueFile(qf);
-    return queueJobs.find(j => j.song === song || j.song.startsWith(song));
+    return queueJobs.find(j => sameSongName(j.song, song));
   }
 
   // ---- Execute handler ----
@@ -565,11 +574,14 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: stretch;
     gap: 1.5rem;
     box-sizing: border-box;
     padding: 0 1rem;
   }
+
+  /* Una sola columna: el contenido se capa en .content (App.svelte) y la cola
+     ocupa el ancho disponible. Sin workbench de dos columnas. */
 
   .pipeline-title {
     margin: 0;
@@ -674,9 +686,9 @@
     accent-color: var(--accent);
   }
   .col-title { flex: 1; }
-  .col-progress { width: 180px; text-align: center; }
-  .col-status { width: 90px; text-align: center; }
-  .col-action { width: 32px; }
+  .col-progress { width: 11.25rem; text-align: center; }
+  .col-status { width: 5.625rem; text-align: center; }
+  .col-action { width: 2rem; }
   .queue-row {
     display: flex;
     align-items: center;
@@ -892,7 +904,7 @@
 
   /* Mini progress bar inside queue rows */
   .queue-progress {
-    width: 180px;
+    width: 11.25rem;
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -1065,5 +1077,23 @@
     flex: 1;
     min-width: 140px;
     margin-bottom: 0;
+  }
+
+  /* Móvil: la cola deja de ser una tabla de 4 columnas y pasa a filas apiladas. */
+  @media (max-width: 700px) {
+    .queue-columns-header {
+      display: none;
+    }
+    .queue-row {
+      flex-wrap: wrap;
+      row-gap: 0.35rem;
+    }
+    .queue-name {
+      flex: 1 1 calc(100% - 3.5rem);
+    }
+    .queue-progress {
+      width: 100%;
+      align-items: flex-start;
+    }
   }
 </style>

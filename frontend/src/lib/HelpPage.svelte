@@ -24,13 +24,23 @@
   let stopping = $state(false);
   let restarting = $state(false);
 
+  function formatGB(mb: number): string {
+    return (mb / 1024).toFixed(1).replace('.', ',');
+  }
+
   onMount(() => {
     fetch(`${API_BASE}/api/health`)
       .then(r => r.json())
       .then(d => {
         // Hero shows the frontend's own build-time version; service rows show backend-reported versions.
         const gpuDetail = d.gpu?.detail || '';
-        const gpuName = gpuDetail.split(',')[0] || '—';
+        const gpuName = (typeof d.gpu?.name === 'string' ? d.gpu.name.trim() : '') || gpuDetail.split(',')[0] || '—';
+        const gpuTotalMb = d.gpu?.total_mb;
+        const gpuFreeMb = d.gpu?.free_mb;
+        const gpuVersion =
+          typeof gpuTotalMb === 'number' && typeof gpuFreeMb === 'number' && gpuTotalMb > 0
+            ? `${gpuName} · ${formatGB(gpuTotalMb)} GB · ${formatGB(gpuFreeMb)} GB libres`
+            : gpuName;
         const diskDetail = d.disk?.detail || '?';
         const runtime = d.gpu?.type === 'cuda' ? 'CUDA (NVIDIA)' : d.gpu?.ok ? 'CUDA (NVIDIA)' : 'CPU';
         
@@ -42,7 +52,7 @@
           if (s.name === 'Pipeline') 
             return { ...s, version: d.pipeline?.version || '', status: d.pipeline?.ok ? 'ok' : 'error' };
           if (s.name === 'GPU') 
-            return { ...s, version: gpuName, status: d.gpu?.ok ? 'ok' : 'error' };
+            return { ...s, version: gpuVersion, status: d.gpu?.ok ? 'ok' : 'error' };
           if (s.name === 'Disco') 
             return { ...s, version: diskDetail, status: d.disk?.ok ? 'ok' : 'error' };
           if (s.name === 'Runtime') 
@@ -134,7 +144,7 @@
     gap: 2rem;
     padding: 2rem;
     width: 100%;
-    max-width: 500px;
+    max-width: 100%;
     margin: 0 auto;
     box-sizing: border-box;
   }
@@ -166,7 +176,19 @@
     font-weight: 500;
   }
 
-  .services, .controls {
+  .services {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr));
+    gap: 0.75rem;
+  }
+
+  .services > .section-title {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+  }
+
+  .controls {
     width: 100%;
     display: flex;
     flex-direction: column;
