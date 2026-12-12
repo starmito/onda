@@ -1,0 +1,173 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mount, unmount } from 'svelte';
+import DawTransport from './DawTransport.svelte';
+
+let target: HTMLDivElement;
+let invokeMock: ReturnType<typeof vi.fn>;
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+function calls(cmd: string): unknown[][] {
+  return invokeMock.mock.calls.filter((call) => call[0] === cmd);
+}
+
+function stubTauri() {
+  let state = 'stopped';
+  let position = 0;
+
+  invokeMock = vi.fn((cmd: string, args?: Record<string, unknown>) => {
+    switch (cmd) {
+      case 'open_audio_dialog':
+        return Promise.resolve('/music/song.wav');
+      case 'load_track':
+        return Promise.resolve({
+          name: 'song.wav',
+          duration_secs: 12.5,
+          sample_rate: 44100,
+          channels: 2,
+        });
+      case 'transport_state':
+        return Promise.resolve({
+          state,
+          position_secs: position,
+          duration_secs: 12.5,
+        });
+      case 'play':
+        state = 'playing';
+        return Promise.resolve(undefined);
+      case 'pause':
+        state = 'paused';
+        return Promise.resolve(undefined);
+      case 'stop':
+        state = 'stopped';
+        position = 0;
+        return Promise.resolve(undefined);
+      case 'seek':
+        position = Number(args?.seconds ?? 0);
+        return Promise.resolve(undefined);
+      default:
+        return Promise.resolve(undefined);
+    }
+  });
+
+  (window as unknown as { __TAURI__?: unknown }).__TAURI__ = {
+    core: { invoke: invokeMock },
+  };
+}
+
+function render() {
+  return mount(DawTransport, { target, props: { onError: vi.fn() } });
+}
+
+function button(label: string): HTMLButtonElement {
+  const found = Array.from(target.querySelectorAll('button')).find(
+    (el) => el.textContent?.trim() === label,
+  );
+  if (!found) throw new Error(`No existe el botón ${label}`);
+  return found as HTMLButtonElement;
+}
+
+async function openTrack() {
+  button('Abrir audio').click();
+  await flush();
+}
+
+beforeEach(() => {
+  document.body.innerHTML = '';
+  target = document.createElement('div');
+  document.body.appendChild(target);
+});
+
+afterEach(() => {
+  delete (window as unknown as { __TAURI__?: unknown }).__TAURI__;
+  vi.restoreAllMocks();
+});
+
+describe('DawTransport', () => {
+  it('abre el diálogo y carga la pista seleccionada', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+
+    await openTrack();
+
+    expect(calls('open_audio_dialog').length).toBe(1);
+    expect(calls('load_track')[0][1]).toEqual({ path: '/music/song.wav' });
+    expect(target.querySelector('.track-name')?.textContent).toBe('song.wav');
+    expect(target.querySelector('.time.total')?.textContent).toBe('00:12.500');
+
+    unmount(app);
+  });
+
+  it('envía play, pause y stop al backend', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+    await openTrack();
+
+    button('Play').click();
+    await flush();
+    expect(calls('play').length).toBeGreaterThanOrEqual(1);
+    expect(target.querySelector('.state')?.textContent).toBe('playing');
+
+    button('Pause').click();
+    await flush();
+    expect(calls('pause').length).toBeGreaterThanOrEqual(1);
+    expect(target.querySelector('.state')?.textContent).toBe('paused');
+
+    button('Stop').click();
+    await flush();
+    expect(calls('stop').length).toBeGreaterThanOrEqual(1);
+    expect(target.querySelector('.state')?.textContent).toBe('stopped');
+
+    unmount(app);
+  });
+
+  it('hace seek al mover la barra de progreso', async () => {
+    stubTauri();
+    const app = render();
+    await flush();
+    await openTrack();
+
+    const progress = target.querySelector('input[type="range"]') as HTMLInputElement;
+    progress.value = '3.5';
+    progress.dispatchEvent(new Event('input', { bubbles: true }));
+    await flush();
+
+    expect(calls('seek').length).toBeGreaterThanOrEqual(1);
+    expect(calls('seek')[0][1]).toEqual({ seconds: 3.5 });
+
+    unmount(app);
+  });
+
+  it('muestra el banner de error cuando el backend rechaza', async () => {
+    stubTauri();
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === 'transport_state') {
+        return Promise.resolve({ state: 'stopped', position_secs: 0, duration_secs: 0 });
+      }
+      return Promise.reject(new Error('fallo de audio'));
+    });
+
+    const app = render();
+    await flush();
+
+    button('Abrir audio').click();
+    await flush();
+
+    const banner = target.querySelector('.error-banner');
+    expect(banner).not.toBeNull();
+    expect(banner?.textContent).toContain('fallo de audio');
+
+    unmount(app);
+  });
+
+  it('avisa cuando no corre dentro de la app nativa', async () => {
+    const app = render();
+    await flush();
+
+    expect(target.querySelector('.notice')?.textContent).toContain('solo disponible en la app nativa');
+
+    unmount(app);
+  });
+});
