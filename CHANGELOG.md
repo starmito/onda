@@ -6,9 +6,18 @@
 
 <!-- Escribe aquí, en cristiano, lo que verá el usuario en el aviso. -->
 
+### Añadido
+
+- help: Enlace al repositorio en la pagina de Ayuda <!-- c:f92157e -->
+
 ### Corregido
 
+- tools: El generador de CHANGELOG acepta commits sin scope <!-- c:23512be -->
 - tools: Al congelar, [Unreleased] queda antes de la version <!-- c:b00e804 -->
+
+### Interno
+
+- Actualiza el roadmap y documenta el editor multipista <!-- c:ea0edeb -->
 
 ## [v3.5.21] - 2026-12-12
 
